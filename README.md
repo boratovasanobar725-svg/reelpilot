@@ -77,6 +77,25 @@ The file `render-free.yaml` is a Blueprint for Render's free plan. It has no dis
 6. To keep it awake, add a free uptime checker (for example cron-job.org) that opens `https://<your-service>.onrender.com/api/health` every 5 minutes.
 7. After any restart, sign in again and repeat step 5, because the free plan has no disk.
 
+### Cloud backup on a host without a disk (free plan)
+
+ReelPilot can copy its database and rendered Reels to a free Supabase Storage bucket. After a sleep, restart, or deploy, the fresh instance restores the history and Reels from that bucket.
+
+Add these variables to the service environment:
+
+- `SUPABASE_URL` — the project URL, for example `https://abcdefgh.supabase.co`
+- `SUPABASE_SERVICE_ROLE_KEY` — the `service_role` key from **Project Settings → API**
+- `SUPABASE_BUCKET` — optional bucket name, default `reelpilot` (ReelPilot creates it)
+
+How it works:
+
+- After each change, the database is saved as `reelpilot.db` about 4 seconds later. The service also saves every 30 seconds and on shutdown.
+- Each rendered Reel and thumbnail in `data/media` is uploaded once to `media/<file name>`.
+- At startup, if the local database is missing, ReelPilot downloads it before opening it.
+- A Reel is downloaded from the bucket the first time someone opens its `/media/...` link on the fresh instance.
+
+Limits: the free bucket holds 1 GB, and each file must be at most 45 MB (`CLOUD_MAX_FILE_MB` changes the limit). Uploaded source videos are not copied to the bucket, so after a restart a half-finished upload cannot be retried; upload the file again. YouTube cookies that you set in the environment stay available. The sidebar shows "saved in cloud backup" when this backup is on.
+
 ### Other hosts
 
 Run the Docker image on any always-on host (Railway, Fly.io, a VPS, and so on):

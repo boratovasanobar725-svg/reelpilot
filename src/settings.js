@@ -1,4 +1,5 @@
 import { db } from './db.js';
+import { scheduleCloudSync } from './cloud.js';
 import { encryptSecret, decryptSecret } from './secrets.js';
 import { isValidTimeZone, normalizeTime } from './time.js';
 
@@ -67,6 +68,7 @@ export function saveConfig(config) {
     INSERT INTO settings (key, value) VALUES ('config', ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `).run(JSON.stringify(config));
+  scheduleCloudSync();
   return config;
 }
 

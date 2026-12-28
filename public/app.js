@@ -290,6 +290,12 @@
       $('#engineSub').textContent = 'Schedule is off';
     }
     $('#engineMeta').textContent = d.worker.working ? 'Cloud worker · Rendering now' : 'Cloud worker · Always on';
+    const cloudNote = $('#cloudNoteText');
+    if (cloudNote) {
+      cloudNote.textContent = d.cloudBackup
+        ? 'Runs in the cloud. Videos and history are saved in cloud backup.'
+        : 'Runs in the cloud. Without cloud backup, a restart clears videos and history.';
+    }
   }
 
   function renderDashboard() {

@@ -14,6 +14,7 @@ const { getConfig, saveConfig, getSecrets, publicConfig, applyConfigPatch, confi
 const { nextScheduledRun } = await import('./time.js');
 const { testInstagramConnection } = await import('./pipeline/instagram.js');
 const { kickWorker, workerState, recoverInterruptedJobs } = await import('./worker.js');
+const { cloudEnabled, fetchMediaFromCloud, flushCloudSync, startCloudSync } = await import('./cloud.js');
 const { reschedule, startScheduler, stopScheduler, scheduledTaskCount } = await import('./scheduler.js');
 const { redactSensitive } = await import('./secrets.js');
 
@@ -204,6 +205,7 @@ function buildState(req) {
       total: Object.values(counts).reduce((a, b) => a + b, 0),
     },
     worker: { ...workerState(), activeCount },
+    cloudBackup: cloudEnabled(),
     logs: logs.map((l) => ({ ...l, message: redactSensitive(l.message) })),
     serverTime: new Date().toISOString(),
     igApiVersion: process.env.IG_API_VERSION || 'v27.0',
@@ -425,16 +427,23 @@ app.post('/api/test-instagram', requireAuth, async (req, res) => {
 
 app.use('/fonts', express.static(FONTS_SRC, { maxAge: '7d', fallthrough: false }));
 
-app.use('/media', express.static(MEDIA_DIR, {
-  dotfiles: 'deny',
-  fallthrough: false,
-  immutable: true,
-  maxAge: '30d',
-  setHeaders(res) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-  },
-}));
+// Rendered files live on local disk. If a restart removed them, fetch them from the cloud backup.
+app.get('/media/:name', async (req, res, next) => {
+  const name = String(req.params.name || '');
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return res.status(404).json({ error: 'File not found.' });
+  let file = path.join(MEDIA_DIR, name);
+  if (!fs.existsSync(file)) {
+    const restored = await fetchMediaFromCloud(name);
+    if (!restored) return res.status(404).json({ error: 'File not found.' });
+    file = restored;
+  }
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+  return res.sendFile(file, { dotfiles: 'deny' }, (error) => {
+    if (error) next(error);
+  });
+});
 
 app.use(express.static(PUBLIC_DIR, { index: false, maxAge: 0 }));
 
@@ -468,6 +477,7 @@ function syncPublicBaseUrl() {
 recoverInterruptedJobs();
 cleanupOldTemp();
 syncPublicBaseUrl();
+startCloudSync();
 startScheduler();
 kickWorker();
 
@@ -479,8 +489,12 @@ const server = app.listen(PORT, '0.0.0.0', () => {
 function shutdown(signal) {
   console.log(`Received ${signal}; shutting down.`);
   stopScheduler();
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 4000).unref();
+  // Save the latest state to the cloud backup before the instance stops.
+  flushCloudSync().finally(() => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 4000).unref();
+  });
+  setTimeout(() => process.exit(0), 10000).unref();
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));

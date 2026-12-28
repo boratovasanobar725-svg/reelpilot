@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { restoreDatabaseIfMissing, scheduleCloudSync } from './cloud.js';
 
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(process.cwd(), 'data'));
 export const MEDIA_DIR = path.join(DATA_DIR, 'media');
@@ -11,7 +12,11 @@ for (const dir of [DATA_DIR, MEDIA_DIR, TMP_DIR]) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
-export const db = new DatabaseSync(path.join(DATA_DIR, 'reelpilot.db'));
+const DB_PATH = path.join(DATA_DIR, 'reelpilot.db');
+// On a host without a disk, bring back the last cloud backup before opening the database.
+await restoreDatabaseIfMissing(DB_PATH);
+
+export const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
 db.exec(`
@@ -73,6 +78,7 @@ const nowIso = () => new Date().toISOString();
 export function addLog(jobId, level, message) {
   const clean = String(message ?? '').slice(0, 2000);
   db.prepare('INSERT INTO logs (job_id, level, message, created_at) VALUES (?, ?, ?, ?)').run(jobId ?? null, level, clean, nowIso());
+  scheduleCloudSync();
 }
 
 export function getJob(id) {
@@ -100,6 +106,7 @@ export function updateJob(id, fields) {
   sets.push('updated_at = ?');
   values.push(nowIso(), Number(id));
   db.prepare(`UPDATE jobs SET ${sets.join(', ')} WHERE id = ?`).run(...values);
+  scheduleCloudSync();
   return getJob(id);
 }
 
@@ -109,6 +116,7 @@ export function createJob({ type = 'manual', sourceUrl = null, slotKey = null, p
     INSERT INTO jobs (type, status, step, progress, publish_requested, slot_key, source_url, created_at, updated_at)
     VALUES (?, 'queued', 'queued', 0, ?, ?, ?, ?, ?)
   `).run(type, publish ? 1 : 0, slotKey, sourceUrl, now, now);
+  scheduleCloudSync();
   return getJob(Number(info.lastInsertRowid));
 }
 
