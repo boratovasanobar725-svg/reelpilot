@@ -214,7 +214,12 @@ export async function runJob(jobId) {
       addLog(jobId, 'info', `Read ${words.length} timed caption words. Looking for the strongest hook.`);
     } else {
       addLog(jobId, 'info', 'No usable captions found. Trying speech recognition for subtitles.');
-      const transcribed = await transcribeVideo(downloaded.file);
+      const sttStartedAt = Date.now();
+      const transcribed = await transcribeVideo(downloaded.file, (event) => {
+        if (event.type === 'start') addLog(jobId, 'info', `Speech recognition started (${event.model}). On the free server this can take a few minutes.`);
+        if (event.type === 'error') addLog(jobId, 'warn', `Speech recognition did not finish: ${event.message}`);
+        if (event.type === 'done') addLog(jobId, 'info', `Speech recognition finished in ${Math.round((Date.now() - sttStartedAt) / 1000)}s.`);
+      });
       if (transcribed.length >= 8) {
         words = transcribed;
         addLog(jobId, 'info', `Recognized ${words.length} timed words. Looking for the strongest hook.`);

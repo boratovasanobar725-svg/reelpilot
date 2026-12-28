@@ -34,6 +34,10 @@ function resolveWhisperCli() {
 function resolveWhisperModel() {
   const candidates = [
     process.env.WHISPER_MODEL,
+    // Small models finish much faster on a slow free server.
+    '/opt/whisper/models/ggml-tiny.en.bin',
+    path.join(process.cwd(), 'tools', 'whisper', 'models', 'ggml-tiny.en.bin'),
+    '/opt/whisper/models/ggml-base.en.bin',
     path.join(process.cwd(), 'tools', 'whisper', 'models', 'ggml-base.en.bin'),
     '/opt/whisper/ggml-base.en.bin',
     '/usr/share/whisper/ggml-base.en.bin',
@@ -44,12 +48,20 @@ function resolveWhisperModel() {
   return null;
 }
 
+function whisperTimeoutMs() {
+  const value = Number(process.env.WHISPER_TIMEOUT_MS);
+  if (Number.isFinite(value) && value >= 30000) return Math.min(value, 1800000);
+  return 8 * 60 * 1000;
+}
+
 function runWhisper(cli, model, audioPath, outputBase) {
   return new Promise((resolve, reject) => {
+    const threads = Math.max(1, Math.min(4, Number(process.env.WHISPER_THREADS) || 2));
     const args = [
       '-m', model,
       '-f', audioPath,
       '-l', 'en',
+      '-t', String(threads),
       '-ojf',
       '-of', outputBase,
       '-np',
@@ -60,9 +72,25 @@ function runWhisper(cli, model, audioPath, outputBase) {
       env: { ...process.env, LD_LIBRARY_PATH: path.dirname(cli) },
     });
     let stderr = '';
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      try { child.kill('SIGKILL'); } catch { /* ignore */ }
+      reject(new Error(`Speech recognition took longer than ${Math.round(whisperTimeoutMs() / 1000)} seconds.`));
+    }, whisperTimeoutMs());
+    timer.unref?.();
     child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
-    child.on('error', reject);
+    child.on('error', (error) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      reject(error);
+    });
     child.on('close', (code) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
       if (code !== 0) reject(new Error(stderr.trim().split('\n').pop() || 'Whisper failed.'));
       else resolve();
     });
@@ -86,7 +114,7 @@ export function whisperAvailable() {
   return Boolean(resolveWhisperCli() && resolveWhisperModel());
 }
 
-export async function transcribeVideo(sourcePath) {
+export async function transcribeVideo(sourcePath, onEvent = () => {}) {
   const cli = resolveWhisperCli();
   const model = resolveWhisperModel();
   if (!cli || !model) return [];
@@ -105,7 +133,9 @@ export async function transcribeVideo(sourcePath) {
     ], { timeoutMs: 300000 });
     if (ffmpegResult.code !== 0 || !fs.existsSync(audioPath)) return [];
 
+    onEvent({ type: 'start', model: path.basename(model) });
     await runWhisper(cli, model, audioPath, outputBase);
+    onEvent({ type: 'done' });
     const jsonPath = `${outputBase}.json`;
     if (!fs.existsSync(jsonPath)) return [];
     const data = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
@@ -168,7 +198,8 @@ export async function transcribeVideo(sourcePath) {
       words[i].end = words[i].start + Math.min(Math.max(gap, 0.2), 1.2);
     }
     return words;
-  } catch {
+  } catch (error) {
+    onEvent({ type: 'error', message: String(error?.message || error || 'Speech recognition failed.') });
     return [];
   } finally {
     try {
