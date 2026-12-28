@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0c0e">
+  <meta name="description" content="ReelPilot turns motivational YouTube videos into scheduled Instagram Reels while your PC stays off.">
+  <title>ReelPilot — Hands-off motivational Reels</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <!-- Login -->
+  <div id="loginView" class="login-view">
+    <div class="login-glow login-glow-a"></div>
+    <div class="login-glow login-glow-b"></div>
+    <div class="login-wrap">
+      <div class="login-showcase" aria-hidden="true">
+        <div class="showcase-kicker">HANDS-OFF CONTENT ENGINE</div>
+        <h1 class="display">YOUR REELS<br>SHOULD NOT<br>WAIT FOR <span>YOU.</span></h1>
+        <p>ReelPilot finds motivational hooks, cuts vertical edits, adds captions, and posts to Instagram while your computer is off.</p>
+        <div class="showcase-tags">
+          <span>Find hooks</span><span>Zoom edits</span><span>Auto captions</span><span>Auto publish</span>
+        </div>
+      </div>
+      <div class="login-card">
+        <div class="brand brand-login">
+          <span class="brand-mark">RP</span>
+          <span class="brand-word">REEL<em>PILOT</em></span>
+        </div>
+        <h2>Welcome back</h2>
+        <p class="muted">Sign in to your automation dashboard.</p>
+        <form id="loginForm" autocomplete="current-password">
+          <label class="field-label" for="loginPassword">Dashboard password</label>
+          <div class="password-wrap">
+            <input id="loginPassword" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+            <button type="button" class="ghost-icon" id="togglePassword" aria-label="Show password">Show</button>
+          </div>
+          <p id="loginError" class="form-error hidden" role="alert"></p>
+          <button type="submit" class="btn btn-primary btn-wide" id="loginSubmit">
+            <span>Open dashboard</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+        </form>
+        <div class="login-foot">
+          <span class="pulse-dot"></span>
+          Runs on its own cloud schedule. Your PC can stay off.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- App -->
+  <div id="appView" class="app hidden">
+    <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <span class="brand-mark">RP</span>
+          <span class="brand-word">REEL<em>PILOT</em></span>
+        </div>
+        <button class="icon-btn sidebar-close" id="sidebarClose" aria-label="Close menu">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <nav class="nav" aria-label="Main navigation">
+        <div class="nav-label">Workspace</div>
+        <button class="nav-item active" data-view="dashboard">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-view="reels">
+          <svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M10 9.5l4.5 2.5-4.5 2.5z"/></svg>
+          <span>Reels</span>
+          <span class="nav-badge hidden" id="navReelsCount">0</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1 1.55V21a2 2 0 01-4 0v-.09a1.7 1.7 0 00-1.11-1.55 1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.7 1.7 0 004.6 15a1.7 1.7 0 00-1.55-1H3a2 2 0 010-4h.09A1.7 1.7 0 004.64 8.9a1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 012.83-2.83l.06.06A1.7 1.7 0 009 4.6a1.7 1.7 0 001-1.55V3a2 2 0 014 0v.09a1.7 1.7 0 001 1.55 1.7 1.7 0 001.87-.34l.06-.06a2 2 0 012.83 2.83l-.06.06A1.7 1.7 0 0019.4 9c.14.6.67 1.02 1.3 1.02H21a2 2 0 010 4h-.09c-.63 0-1.16.43-1.3 1.02z"/></svg>
+          <span>Settings</span>
+          <span class="nav-dot hidden" id="settingsDot"></span>
+        </button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+
+      <div class="sidebar-engine" id="sidebarEngine">
+        <div class="engine-top">
+          <span class="engine-orb"><span></span></span>
+          <div>
+            <div class="engine-title" id="engineTitle">Engine paused</div>
+            <div class="engine-sub" id="engineSub">Schedule is off</div>
+          </div>
+        </div>
+        <div class="engine-line"><span></span></div>
+        <div class="engine-meta" id="engineMeta">Cloud worker · Always on</div>
+      </div>
+
+      <div class="sidebar-foot">
+        <div class="cloud-note">
+          <svg viewBox="0 0 24 24"><path d="M7 18a5 5 0 01-.6-9.96A6.5 6.5 0 0119 9.5 4.25 4.25 0 0117.75 18z"/></svg>
+          <span>Runs in the cloud. No computer needed.</span>
+        </div>
+        <button class="logout-btn" id="logoutBtn">
+          <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+          <span>Sign out</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open menu">
+            <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <div>
+            <div class="topbar-eyebrow" id="pageEyebrow">Overview</div>
+            <h2 class="topbar-title" id="pageTitle">Dashboard</h2>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <div class="live-pill" id="livePill"><span class="live-dot"></span><span id="livePillText">Paused</span></div>
+        </div>
+      </header>
+
+      <div class="view-wrap">
+        <!-- Dashboard -->
+        <section id="view-dashboard" class="view">
+          <div class="hero">
+            <div class="hero-copy">
+              <div class="eyebrow"><span class="eyebrow-line"></span> HANDS-OFF CONTENT ENGINE</div>
+              <h1 class="display" id="heroTitle">BUILT TO RUN<br><span>WITHOUT YOU.</span></h1>
+              <p id="heroSub">ReelPilot finds motivational hooks, edits vertical Reels, adds captions, and publishes to Instagram on schedule. Your PC can stay off.</p>
+              <div class="hero-actions">
+                <button class="btn btn-primary" id="heroPrimaryBtn">Start automation</button>
+                <button class="btn btn-ghost" data-view="reels">See Reels</button>
+              </div>
+              <div class="hero-trust">
+                <span><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg> Official Instagram API</span>
+                <span><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg> Cloud schedule</span>
+                <span><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg> 9:16 edits</span>
+              </div>
+            </div>
+            <div class="hero-art" aria-hidden="true">
+              <div class="art-glow"></div>
+              <div class="float-card float-card-a">
+                <span class="float-ico">✦</span>
+                <div><b>Hook found</b><small>00:42 · strong opening</small></div>
+              </div>
+              <div class="float-card float-card-b">
+                <span class="float-ico">↗</span>
+                <div><b>9:16 edit</b><small>Zoom · grade · captions</small></div>
+              </div>
+              <div class="phone" id="heroPhone">
+                <div class="phone-notch"></div>
+                <div id="heroPhoneMedia" class="phone-media"></div>
+                <div class="phone-ui">
+                  <div class="phone-top"><span>Reels</span><span class="phone-dots">•••</span></div>
+                  <div class="phone-bottom">
+                    <div class="phone-avatar"></div>
+                    <div class="phone-lines"><span></span><span></span></div>
+                    <div class="phone-heart">♥</div>
+                  </div>
+                </div>
+              </div>
+              <div class="art-ring"></div>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-icon lime"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg></div>
+              <div class="stat-copy"><span>Published</span><strong class="display" id="statPublished">0</strong><small>Reels on autopilot</small></div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon amber"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M10 9.5l4.5 2.5-4.5 2.5z"/></svg></div>
+              <div class="stat-copy"><span>Ready to post</span><strong class="display" id="statReady">0</strong><small>Edited and captioned</small></div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon coral"><svg viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5"/><path d="M10.3 3.9L2.6 17.2A2 2 0 004.3 20h15.4a2 2 0 001.7-2.8L13.7 3.9a2 2 0 00-3.4 0z"/></svg></div>
+              <div class="stat-copy"><span>Needs attention</span><strong class="display" id="statFailed">0</strong><small>Check failed runs</small></div>
+            </div>
+            <div class="stat-card stat-next">
+              <div class="stat-icon violet"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+              <div class="stat-copy"><span>Next run</span><strong id="statNext">Not scheduled</strong><small id="statNextSub">Turn on automation in Settings</small></div>
+            </div>
+          </div>
+
+          <div class="dash-grid">
+            <section class="card pipeline-card">
+              <header class="card-head">
+                <div>
+                  <h3>Live pipeline</h3>
+                  <p class="muted" id="pipelineJobLabel">Waiting for a run</p>
+                </div>
+                <span class="status-chip neutral" id="pipelineStatusChip">Idle</span>
+              </header>
+              <div class="pipeline" id="pipeline">
+                <div class="pipe-step" data-step="0">
+                  <div class="pipe-num">01</div>
+                  <div class="pipe-body"><b>Find</b><span>Search YouTube</span></div>
+                  <div class="pipe-state"></div>
+                </div>
+                <div class="pipe-step" data-step="1">
+                  <div class="pipe-num">02</div>
+                  <div class="pipe-body"><b>Hook</b><span>Pick the best moment</span></div>
+                  <div class="pipe-state"></div>
+                </div>
+                <div class="pipe-step" data-step="2">
+                  <div class="pipe-num">03</div>
+                  <div class="pipe-body"><b>Edit</b><span>Zoom, grade, flash</span></div>
+                  <div class="pipe-state"></div>
+                </div>
+                <div class="pipe-step" data-step="3">
+                  <div class="pipe-num">04</div>
+                  <div class="pipe-body"><b>Captions</b><span>Hook card + subtitles</span></div>
+                  <div class="pipe-state"></div>
+                </div>
+                <div class="pipe-step" data-step="4">
+                  <div class="pipe-num">05</div>
+                  <div class="pipe-body"><b>Publish</b><span>Post to Instagram</span></div>
+                  <div class="pipe-state"></div>
+                </div>
+              </div>
+              <div class="run-panel" id="runPanel">
+                <div class="run-progress"><span id="runProgressBar"></span></div>
+                <div class="run-log" id="runLog"><p class="muted">Run logs will appear here.</p></div>
+                <div class="run-actions" id="runActions"></div>
+              </div>
+            </section>
+
+            <section class="card checklist-card" id="checklistCard">
+              <header class="card-head">
+                <div>
+                  <h3>Launch checklist</h3>
+                  <p class="muted">Four steps to full autopilot.</p>
+                </div>
+                <span class="check-count" id="checkCount">0/4</span>
+              </header>
+              <ul class="checklist" id="checklist">
+                <li data-check="instagram">
+                  <span class="check-mark"></span>
+                  <div class="check-copy"><b>Connect Instagram</b><span>Paste your keys in Settings</span></div>
+                  <button class="mini-link" data-settings-jump="publishing">Open</button>
+                </li>
+                <li data-check="publicUrl">
+                  <span class="check-mark"></span>
+                  <div class="check-copy"><b>Public media URL</b><span>Found from your app link automatically</span></div>
+                  <button class="mini-link" data-settings-jump="publishing">Open</button>
+                </li>
+                <li data-check="rights">
+                  <span class="check-mark"></span>
+                  <div class="check-copy"><b>Source rights</b><span>Confirm you can reuse the videos</span></div>
+                  <button class="mini-link" data-settings-jump="publishing">Open</button>
+                </li>
+                <li data-check="schedule">
+                  <span class="check-mark"></span>
+                  <div class="check-copy"><b>Turn on schedule</b><span>Choose your daily post times</span></div>
+                  <button class="mini-link" data-settings-jump="schedule">Open</button>
+                </li>
+              </ul>
+              <div class="checklist-complete hidden" id="checklistComplete">
+                <div class="complete-burst">✓</div>
+                <b>All systems go.</b>
+                <span>ReelPilot will post on schedule. Check the Reels tab after each run.</span>
+              </div>
+            </section>
+          </div>
+
+          <section class="section">
+            <header class="section-head">
+              <div><h3>Latest Reels</h3><p class="muted">Your newest edits and posts.</p></div>
+              <button class="link-btn" data-view="reels">View all <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+            </header>
+            <div id="latestReels" class="reel-grid"></div>
+          </section>
+        </section>
+
+        <!-- Reels -->
+        <section id="view-reels" class="view hidden">
+          <div class="page-head">
+            <div>
+              <h1 class="display page-display">REEL <span>LIBRARY.</span></h1>
+              <p class="muted">Every generated Reel, its hook, caption, and publish status.</p>
+            </div>
+          </div>
+          <div class="filters" id="reelFilters">
+            <button class="filter active" data-filter="all">All</button>
+            <button class="filter" data-filter="published">Published</button>
+            <button class="filter" data-filter="ready">Ready</button>
+            <button class="filter" data-filter="failed">Failed</button>
+            <button class="filter" data-filter="working">Working</button>
+          </div>
+          <section class="card batch-card">
+            <header class="settings-head">
+              <div class="settings-ico lime"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+              <div><h3>Batch from your own videos or links</h3><p class="muted">Paste many links (one per line) or upload videos. Each becomes a Reel with the best moment cut, subtitles and music. They upload by themselves when ready.</p></div>
+            </header>
+            <div class="field">
+              <label for="batchLinks">Video links</label>
+              <textarea id="batchLinks" rows="4" placeholder="https://www.youtube.com/watch?v=... (one per line)"></textarea>
+            </div>
+            <div class="field">
+              <label for="batchFiles">Or upload videos</label>
+              <input id="batchFiles" type="file" accept="video/*" multiple>
+            </div>
+            <div class="field-row">
+              <label class="checkbox-line"><input id="batchPublish" type="checkbox" checked> Upload finished Reels to Instagram</label>
+            </div>
+            <div class="save-cluster">
+              <button class="btn btn-primary" id="batchRunBtn">Process all</button>
+              <span id="batchStatus" class="save-state"></span>
+            </div>
+          </section>
+          <div id="reelsList" class="reel-grid"></div>
+          <div id="reelsEmpty" class="empty-card hidden">
+            <div class="empty-art">◌</div>
+            <h3>No Reels here yet</h3>
+            <p class="muted">ReelPilot makes Reels by itself at your scheduled times. New Reels appear here.</p>
+          </div>
+        </section>
+
+        <!-- Settings -->
+        <section id="view-settings" class="view hidden">
+          <div class="page-head">
+            <div>
+              <h1 class="display page-display">TUNE THE <span>ENGINE.</span></h1>
+              <p class="muted">Set it once. ReelPilot uses these rules for every scheduled Reel.</p>
+            </div>
+            <div class="save-cluster">
+              <span id="saveState" class="save-state">All changes saved</span>
+              <button class="btn btn-primary" id="saveSettingsTop">Save changes</button>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <section class="card settings-card" id="settings-content">
+              <header class="settings-head">
+                <div class="settings-ico lime"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></div>
+                <div><h3>What to post</h3><p class="muted">Where ReelPilot looks for motivation.</p></div>
+              </header>
+              <div class="field">
+                <label for="f-niche">Your niche</label>
+                <input id="f-niche" type="text" placeholder="discipline and consistency">
+                <small>Used to describe your page and fill gaps in your searches.</small>
+              </div>
+              <div class="field">
+                <label for="f-queries">YouTube search phrases</label>
+                <textarea id="f-queries" rows="5" placeholder="One search per line"></textarea>
+                <small>Each run searches these phrases and picks a fresh video.</small>
+              </div>
+              <div class="field">
+                <label for="f-channels">YouTube channels or playlists <span class="optional">optional</span></label>
+                <textarea id="f-channels" rows="2" placeholder="https://www.youtube.com/@YourChannel/videos"></textarea>
+                <small>One channel or playlist link per line. Use only sources you may reuse.</small>
+              </div>
+              <div class="field">
+                <label for="f-sourceLinks">Your video links <span class="optional">optional</span></label>
+                <textarea id="f-sourceLinks" rows="4" placeholder="https://www.youtube.com/watch?v=..."></textarea>
+                <small>One video link per line. Each run takes the first link and makes one Reel. When the list is empty, ReelPilot searches YouTube. Use only videos you may reuse.</small>
+                <small id="sourceQueueStatus">0 links waiting.</small>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="f-clipMin">Shortest clip (seconds)</label>
+                  <input id="f-clipMin" type="number" min="12" max="60" step="1">
+                </div>
+                <div class="field">
+                  <label for="f-clipMax">Longest clip (seconds)</label>
+                  <input id="f-clipMax" type="number" min="12" max="60" step="1">
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="f-captionLanguage">Caption language</label>
+                  <select id="f-captionLanguage">
+                    <option value="en">English (en)</option>
+                    <option value="es">Spanish (es)</option>
+                    <option value="pt">Portuguese (pt)</option>
+                    <option value="fr">French (fr)</option>
+                    <option value="de">German (de)</option>
+                    <option value="it">Italian (it)</option>
+                  </select>
+                  <small>Downloads the matching YouTube caption track.</small>
+                </div>
+                <div class="field">
+                  <label for="f-hookWords">Extra hook words <span class="optional">optional</span></label>
+                  <input id="f-hookWords" type="text" placeholder="money, freedom, purpose">
+                  <small>Comma-separated words that make a strong opening.</small>
+                </div>
+              </div>
+            </section>
+
+            <section class="card settings-card" id="settings-style">
+              <header class="settings-head">
+                <div class="settings-ico violet"><svg viewBox="0 0 24 24"><path d="M4 20l4.5-1 10-10-3.5-3.5-10 10z"/><path d="M14.5 5.5L18 9M3 20h7"/></svg></div>
+                <div><h3>Edit style</h3><p class="muted">The look of every vertical Reel.</p></div>
+              </header>
+              <div class="toggle-list">
+                <label class="toggle-row">
+                  <div><b>Zoom punches</b><span>Slow push-in with zoom hits on key beats</span></div>
+                  <input type="checkbox" id="f-zoomEffect" class="switch">
+                </label>
+                <label class="toggle-row">
+                  <div><b>Color and contrast</b><span>Richer color, sharp detail, dark edges</span></div>
+                  <input type="checkbox" id="f-colorEffect" class="switch">
+                </label>
+                <label class="toggle-row">
+                  <div><b>Opening flash</b><span>A quick flash into the hook</span></div>
+                  <input type="checkbox" id="f-flashEffect" class="switch">
+                </label>
+                <label class="toggle-row">
+                  <div><b>Big hook card</b><span>Bold headline at the top for the first 3 seconds</span></div>
+                  <input type="checkbox" id="f-showHook" class="switch">
+                </label>
+                <label class="toggle-row">
+                  <div><b>Animated subtitles</b><span>Word-by-word captions with a yellow highlight</span></div>
+                  <input type="checkbox" id="f-burnCaptions" class="switch">
+                </label>
+              </div>
+              <div class="field">
+                <label>Zoom intensity</label>
+                <div class="segmented" id="zoomIntensitySeg" role="group" aria-label="Zoom intensity">
+                  <button type="button" data-value="subtle">Subtle</button>
+                  <button type="button" data-value="medium">Medium</button>
+                  <button type="button" data-value="strong">Strong</button>
+                </div>
+              </div>
+              <div class="style-preview">
+                <div class="style-chip">9:16</div>
+                <div class="style-preview-text">
+                  <b class="display">STOP WAITING.</b>
+                  <span>START <em>TODAY.</em></span>
+                </div>
+                <div class="style-badge">1080 × 1920</div>
+              </div>
+            </section>
+
+            <section class="card settings-card" id="settings-caption">
+              <header class="settings-head">
+                <div class="settings-ico amber"><svg viewBox="0 0 24 24"><path d="M4 5h16v12H8l-4 3z"/><path d="M8 10h8M8 13.5h5"/></svg></div>
+                <div><h3>Post caption</h3><p class="muted">The words under every Instagram Reel.</p></div>
+              </header>
+              <div class="field">
+                <label for="f-captionCta">Call to action</label>
+                <input id="f-captionCta" type="text" placeholder="Save this for the day you need it.">
+                <small>Added near the end of each caption.</small>
+              </div>
+              <div class="field">
+                <label for="f-hashtags">Hashtags</label>
+                <textarea id="f-hashtags" rows="2" placeholder="#motivation #discipline"></textarea>
+                <small>Up to 12 hashtags. Separate them with spaces.</small>
+              </div>
+              <label class="toggle-row compact">
+                <div><b>Credit the source</b><span>Adds the channel name and video link to the caption</span></div>
+                <input type="checkbox" id="f-addCredit" class="switch">
+              </label>
+            </section>
+
+            <section class="card settings-card" id="settings-schedule">
+              <header class="settings-head">
+                <div class="settings-ico lime"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+                <div><h3>Schedule</h3><p class="muted">When the cloud engine makes and posts a Reel.</p></div>
+              </header>
+              <label class="master-switch">
+                <div>
+                  <b>Automation</b>
+                  <span id="masterSwitchNote">Off — nothing runs on its own</span>
+                </div>
+                <input type="checkbox" id="f-scheduleEnabled" class="switch big">
+              </label>
+              <div class="field">
+                <label for="f-dailyPostCount">Videos per day</label>
+                <input id="f-dailyPostCount" type="number" min="1" max="8" step="1">
+                <small>How many Reels the engine makes and posts each day. It uses your post times below and stops when it reaches this number. Use 1 to 8.</small>
+              </div>
+              <div class="field">
+                <label class="master-switch" style="margin-top:4px">
+                  <div>
+                    <b>Continuous production (v2)</b>
+                    <span id="continuousNote">Off — uses post times below</span>
+                  </div>
+                  <input type="checkbox" id="f-continuousProduction" class="switch">
+                </label>
+                <small>When on, the engine makes one Reel every few minutes up to your daily number, instead of only at the post times. Good for a steady feed.</small>
+              </div>
+              <div class="field" id="intervalField">
+                <label for="f-productionIntervalMinutes">Minutes between Reels</label>
+                <input id="f-productionIntervalMinutes" type="number" min="5" max="120" step="5">
+                <small>How often a new Reel is started in continuous mode. 15 is a good value.</small>
+              </div>
+              <div class="field">
+                <label>Post times</label>
+                <div class="time-chips" id="timeChips"></div>
+                <div class="time-add">
+                  <input type="time" id="timeInput" value="09:00">
+                  <button type="button" class="btn btn-ghost btn-small" id="addTimeBtn">+ Add time</button>
+                </div>
+                <small>ReelPilot starts one Reel at each time, up to your videos-per-day number. Add enough times for that number.</small>
+              </div>
+              <div class="field">
+                <label for="f-timezone">Time zone</label>
+                <select id="f-timezone"></select>
+                <small id="tzHint">Post times use this time zone.</small>
+              </div>
+              <div class="schedule-note">
+                <svg viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg>
+                <span>The schedule runs on the hosted server. Your computer and browser can be off.</span>
+              </div>
+            </section>
+
+            <section class="card settings-card" id="settings-publishing">
+              <header class="settings-head">
+                <div class="settings-ico coral"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="5"/><circle cx="12" cy="12" r="3.5"/><circle cx="17" cy="7" r=".8" fill="currentColor"/></svg></div>
+                <div><h3>Instagram keys</h3><p class="muted">Paste the keys from one service. ReelPilot finds the rest by itself. Business or Creator accounts only.</p></div>
+              </header>
+              <div class="schedule-note">
+                <svg viewBox="0 0 24 24"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg>
+                <span>Fill ONE key group below. ReelPilot picks the method, finds the public app URL from this link, and turns on auto-posting when you save.</span>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="f-igUserId">Meta keys · Instagram user ID</label>
+                  <input id="f-igUserId" type="text" inputmode="numeric" placeholder="1784…" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="f-igAccessToken">Meta keys · Access token</label>
+                  <input id="f-igAccessToken" type="password" placeholder="Paste token" autocomplete="new-password">
+                  <small id="igTokenStatus">No token saved yet.</small>
+                </div>
+              </div>
+              <div class="info-note">
+                <b>Or use Upload-Post keys instead.</b>
+                <span>Create an account at <a href="https://www.upload-post.com/" target="_blank" rel="noopener" style="color:var(--accent)">upload-post.com</a>. In <strong>Manage Users</strong>, connect your Instagram account to a profile and approve all permissions. Generate an API key under <strong>API Keys</strong>. Then paste the profile name and key here.</span>
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="f-uploadPostUser">Upload-Post keys · Profile name</label>
+                  <input id="f-uploadPostUser" type="text" placeholder="e.g. my-profile" autocomplete="off">
+                  <small>The profile name from Upload-Post Manage Users.</small>
+                </div>
+                <div class="field">
+                  <label for="f-uploadPostApiKey">Upload-Post keys · API key</label>
+                  <input id="f-uploadPostApiKey" type="password" placeholder="Paste API key" autocomplete="new-password">
+                  <small id="uploadPostKeyStatus">No API key saved yet.</small>
+                </div>
+              </div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-ghost btn-small" id="testIgBtn">Test saved connection</button>
+                <button type="button" class="btn btn-ghost btn-small danger" id="disconnectIgBtn">Disconnect Instagram</button>
+                <span class="inline-result" id="igTestResult"></span>
+              </div>
+              <div class="toggle-list tight">
+                <label class="toggle-row compact">
+                  <div><b>Publish automatically</b><span>Send finished Reels to Instagram without asking</span></div>
+                  <input type="checkbox" id="f-autoPublish" class="switch">
+                </label>
+                <label class="toggle-row compact">
+                  <div><b>Share to feed</b><span>Show the Reel on your profile grid too</span></div>
+                  <input type="checkbox" id="f-shareToFeed" class="switch">
+                </label>
+              </div>
+              <label class="rights-box">
+                <input type="checkbox" id="f-rightsConfirmed">
+                <span class="rights-check"></span>
+                <div>
+                  <b>I own or have permission to reuse the source videos.</b>
+                  <span>ReelPilot will not publish until you confirm this. YouTube videos belong to their creators, and downloading them may break YouTube's terms.</span>
+                </div>
+              </label>
+            </section>
+
+            <section class="card settings-card" id="settings-source">
+              <header class="settings-head">
+                <div class="settings-ico neutral"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 4.5-3.2 7.7-8 9-4.8-1.3-8-4.5-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg></div>
+                <div><h3>Source access</h3><p class="muted">Optional help when YouTube blocks cloud servers.</p></div>
+              </header>
+              <div class="info-note">
+                <b>YouTube often asks cloud servers to prove they are not bots.</b>
+                <span>If downloads fail, add browser cookies from a YouTube session or a residential proxy. Without them, some servers cannot download YouTube videos.</span>
+              </div>
+              <div class="field">
+                <label for="f-ytCookies">YouTube cookies (Netscape cookies.txt) <span class="optional">optional</span></label>
+                <textarea id="f-ytCookies" rows="4" placeholder="Paste the contents of cookies.txt" spellcheck="false"></textarea>
+                <small id="ytCookieStatus">No cookies saved. Leave blank to keep the current file.</small>
+                <button type="button" class="mini-link danger hidden" id="clearCookiesBtn">Remove saved cookies</button>
+              </div>
+              <div class="field">
+                <label for="f-proxyUrl">Proxy URL <span class="optional">optional</span></label>
+                <input id="f-proxyUrl" type="text" placeholder="http://user:pass@host:port" autocomplete="off">
+                <small>Use a residential proxy if YouTube blocks the server's address.</small>
+              </div>
+            </section>
+          </div>
+
+          <div class="settings-savebar" id="settingsSavebar">
+            <div><b>Ready to apply?</b><span id="savebarNote">Saved settings apply to the next run.</span></div>
+            <button class="btn btn-primary" id="saveSettingsBottom">Save changes</button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Preview modal -->
+  <dialog id="previewModal" class="modal modal-preview">
+    <div class="modal-card preview-card">
+      <button type="button" class="modal-close" data-close="previewModal" aria-label="Close">×</button>
+      <div class="preview-player-wrap">
+        <div class="preview-player" id="previewPlayer"></div>
+      </div>
+      <div class="preview-info" id="previewInfo"></div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

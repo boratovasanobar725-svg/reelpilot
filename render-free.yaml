@@ -1,0 +1,27 @@
+# Render Blueprint for a free test service.
+#
+# Free plan limits: the service sleeps after 15 minutes without traffic, has no
+# persistent disk, and has 0.1 CPU / 512 MB RAM.
+# Data in /app/data (database, Reels, cookie file) is erased on every restart,
+# redeploy, or sleep. Use this file only to look at the app before you pay.
+# For real use, use render.yaml (paid plan with a persistent disk) or Railway.
+services:
+  - type: web
+    name: reelpilot-free
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: APP_SECRET
+        generateValue: true
+      - key: DASHBOARD_PASSWORD
+        generateValue: true
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /app/data
+      - key: PORT
+        value: 3000
