@@ -146,6 +146,7 @@ Meta's flow is: create a Reel container with a public `video_url`, wait for `sta
 `yt-dlp` is installed in the Docker image. Search usually works from cloud servers, but downloads are often bot-gated. Options:
 
 - **YouTube cookies:** export a `cookies.txt` file in Netscape format from a browser signed in to YouTube, then paste its contents in **Settings → Source access**. Cookies are encrypted in the database. Using an account with yt-dlp can get that account limited or blocked, so a secondary account is safer.
+- **Cookies as environment variables:** set `YT_COOKIES` (the cookies.txt text, or its base64) or `YT_COOKIES_B64` in the host panel. The app uses these cookies when no cookies are saved in the dashboard. On the free Render plan the database is erased on every restart, so environment variables are the only way to keep cookies. Set `YT_PROXY` for a residential proxy the same way.
 - **Residential proxy:** enter an `http://`, `https://`, or `socks5://` proxy URL. A residential address is much less likely to be blocked than a data-center address.
 
 Each run tries up to three YouTube videos. If YouTube blocks all of them, ReelPilot automatically uses the free Archive.org public video library instead. That library needs no keys and allows downloads from cloud servers. The Reel shows the Archive.org page as its source credit. If all sources fail, the run fails with a clear message in the Reel library. The schedule stays on and tries again at the next slot.

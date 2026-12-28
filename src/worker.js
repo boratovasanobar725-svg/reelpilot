@@ -20,7 +20,8 @@ async function processQueue() {
   try {
     do {
       rerunRequested = false;
-      const next = db.prepare("SELECT id FROM jobs WHERE status = 'queued' ORDER BY id ASC LIMIT 1").get();
+      // Uploaded files first, so a slow link job never keeps a user waiting.
+      const next = db.prepare("SELECT id FROM jobs WHERE status = 'queued' ORDER BY CASE WHEN source_url LIKE 'local:%' THEN 0 ELSE 1 END, id ASC LIMIT 1").get();
       if (!next) break;
       currentJobId = next.id;
       try {

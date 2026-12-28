@@ -25,13 +25,13 @@ export const DEFAULT_CONFIG = {
   zoomIntensity: 'medium',
   captionCta: 'Save this for the day you need it.',
   hashtags: '#motivation #discipline #mindset #success #selfimprovement #consistency',
-  scheduleEnabled: true,
+  scheduleEnabled: false,
   dailyPostCount: 3,
   productionIntervalMinutes: 15,
   continuousProduction: true,
   scheduleTimes: ['09:00', '12:00', '13:00'],
   timezone: 'UTC',
-  autoPublish: true,
+  autoPublish: false,
   publicBaseUrl: '',
   publishProvider: 'meta',
   igHost: 'instagram',
@@ -70,11 +70,41 @@ export function saveConfig(config) {
   return config;
 }
 
+// Cookies can come from an environment variable so they survive restarts on hosts without a disk.
+// YT_COOKIES_B64 holds base64 of the cookies.txt file. YT_COOKIES (or YOUTUBE_COOKIES) holds the raw file text or base64.
+export function envYtCookies() {
+  const b64 = String(process.env.YT_COOKIES_B64 || '').trim();
+  if (b64) {
+    try {
+      return Buffer.from(b64, 'base64').toString('utf8');
+    } catch {
+      // Fall through to the raw value.
+    }
+  }
+  const raw = String(process.env.YT_COOKIES || process.env.YOUTUBE_COOKIES || '');
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  // Base64 text has no tabs or cookie header lines. Decode it only in that case.
+  if (!/[\t\r\n]/.test(trimmed) && /^[A-Za-z0-9+/=]+$/.test(trimmed) && trimmed.length > 80) {
+    try {
+      const decoded = Buffer.from(trimmed, 'base64').toString('utf8');
+      if (/[\t\r\n]/.test(decoded)) return decoded;
+    } catch {
+      // Fall through to the raw value.
+    }
+  }
+  return raw;
+}
+
+export function envProxyUrl() {
+  return String(process.env.YT_PROXY || process.env.PROXY_URL || '').trim();
+}
+
 export function getSecrets(config = getConfig()) {
   return {
     igAccessToken: decryptSecret(config.igAccessTokenEnc),
     uploadPostApiKey: decryptSecret(config.uploadPostApiKeyEnc),
-    ytCookies: decryptSecret(config.ytCookiesEnc),
+    ytCookies: decryptSecret(config.ytCookiesEnc) || envYtCookies(),
   };
 }
 
@@ -119,8 +149,8 @@ export function publicConfig(config = getConfig()) {
   }
   output.hasIgToken = Boolean(config.igAccessTokenEnc);
   output.hasUploadPostKey = Boolean(config.uploadPostApiKeyEnc);
-  output.hasYtCookies = Boolean(config.ytCookiesEnc);
-  output.hasProxy = Boolean(config.proxyUrl);
+  output.hasYtCookies = Boolean(config.ytCookiesEnc || envYtCookies());
+  output.hasProxy = Boolean(config.proxyUrl || envProxyUrl());
   return output;
 }
 

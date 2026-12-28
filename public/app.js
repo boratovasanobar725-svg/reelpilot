@@ -1037,9 +1037,9 @@
               if (file.size > MAX_BYTES) {
                 throw new Error(`"${file.name}" is too large (${Math.round(file.size / 1024 / 1024)} MB). Max is 200 MB. Compress it first.`);
               }
-              status.textContent = `Uploading ${i + 1} of ${files.length}: ${file.name}...`;
+              status.textContent = `Uploading ${i + 1} of ${files.length}: ${file.name} (large files take a few minutes)...`;
               const controller = new AbortController();
-              const timer = setTimeout(() => controller.abort(), 120000);
+              const timer = setTimeout(() => controller.abort(), 900000);
               let response;
               try {
                 response = await fetch(`/api/upload-video?publish=${publish ? '1' : '0'}`, {

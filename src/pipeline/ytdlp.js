@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DATA_DIR } from '../db.js';
 import { redactSensitive } from '../secrets.js';
+import { envProxyUrl } from '../settings.js';
 
 function resolveYtdlp() {
   const configured = process.env.YTDLP_PATH || 'yt-dlp';
@@ -67,7 +68,8 @@ function authArgs(config, secrets) {
     }
     args.push('--cookies', cookiePath);
   }
-  if (config.proxyUrl) args.push('--proxy', config.proxyUrl);
+  const proxy = config.proxyUrl || envProxyUrl();
+  if (proxy) args.push('--proxy', proxy);
   return args;
 }
 
