@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { addLog, addWarning, DATA_DIR, db, getJob, jobWarnings, updateJob } from '../db.js';
+import { addLog, addWarning, DATA_DIR, db, createJob, getJob, jobWarnings, updateJob } from '../db.js';
 import { getConfig, getSecrets, configReadiness } from '../settings.js';
 import { redactSensitive } from '../secrets.js';
 import { discoverCandidates, discoverFallbackCandidates } from './discover.js';
 import { downloadAuxFile, downloadDirectVideo, downloadSubtitles, downloadVideo } from './ytdlp.js';
 import { buildAss, wordsFromSubtitleFiles } from './subtitles.js';
-import { pickHighlightFromAudio, pickHighlightFromWords } from './highlight.js';
+import { makeHookText, pickHighlightFromAudio, pickHighlightFromWords } from './highlight.js';
 import { buildPostCaption } from './captions.js';
 import { localDateKey } from '../time.js';
 import { makeTempDir, probeDuration, probeResolution, renderReel, safeRemoveDir } from './editor.js';
@@ -211,7 +211,7 @@ export async function runJob(jobId) {
     updateJob(jobId, { step: 'analyze', progress: 42 });
     let words = wordsFromSubtitleFiles(subtitleFiles);
     if (words.length >= 8) {
-      addLog(jobId, 'info', `Read ${words.length} timed caption words. Looking for the strongest hook.`);
+      addLog(jobId, 'info', `Read ${words.length} timed caption words for subtitles.`);
     } else {
       addLog(jobId, 'info', 'No usable captions found. Trying speech recognition for subtitles.');
       const sttStartedAt = Date.now();
@@ -222,56 +222,35 @@ export async function runJob(jobId) {
       });
       if (transcribed.length >= 8) {
         words = transcribed;
-        addLog(jobId, 'info', `Recognized ${words.length} timed words. Looking for the strongest hook.`);
+        addLog(jobId, 'info', `Recognized ${words.length} timed words for subtitles.`);
       } else {
-        addLog(jobId, 'info', 'Speech recognition unavailable or found no words. Looking for the strongest audio moment instead.');
+        addLog(jobId, 'info', 'Speech recognition unavailable or found no words. Subtitles will be skipped for this run.');
       }
     }
 
-    const options = {
-      duration,
-      minDuration: Number(config.clipMin) || 20,
-      maxDuration: Number(config.clipMax) || 40,
-      customHookWords: config.hookWords,
-      sourceId: chosen.id,
-      title: chosen.title,
-    };
-    let highlight = words.length >= 8 ? pickHighlightFromWords(words, options) : null;
-    if (!highlight) highlight = await pickHighlightFromAudio(downloaded.file, options);
-    if (!highlight || highlight.clipEnd - highlight.clipStart < 6) {
-      throw new Error('Could not find a clean clip window in this video.');
+    // Hook finding is skipped: take several evenly spaced nice moments from the video.
+    const clipMin = Math.max(12, Number(config.clipMin) || 20);
+    const clipMax = Math.max(clipMin, Number(config.clipMax) || 40);
+    const clipDur = Math.min(clipMax, Math.max(clipMin, Math.round((clipMin + clipMax) / 2)));
+    const reelCount = Math.min(3, Math.max(1, Math.floor(duration / Math.max(clipDur, 12))));
+    addLog(jobId, 'info', `Splitting the video into ${reelCount} Reel${reelCount === 1 ? '' : 's'} of about ${clipDur}s. No hook search.`);
+
+    const windows = [];
+    for (let i = 0; i < reelCount; i += 1) {
+      const segStart = i * (duration / reelCount);
+      const segEnd = (i + 1) * (duration / reelCount);
+      const center = (segStart + segEnd) / 2;
+      let start = center - clipDur / 2;
+      start = Math.max(0, Math.min(start, Math.max(0, duration - clipDur)));
+      const end = Math.min(duration, start + clipDur);
+      if (end - start >= 6) windows.push({ start, end });
     }
-    const clipStart = Math.max(0, Math.min(highlight.clipStart, duration - 6));
-    const clipEnd = Math.min(duration, Math.max(highlight.clipEnd, clipStart + 6));
-    const hookText = highlight.hookText || 'STOP SCROLLING';
-    const caption = buildPostCaption({
-      hookText,
-      transcriptExcerpt: highlight.transcriptExcerpt,
-      source: { channel: chosen.channel, url: chosen.url },
-      config,
-    });
-
-    updateJob(jobId, {
-      clip_start: clipStart,
-      clip_end: clipEnd,
-      highlight_reason: highlight.reason,
-      transcript_excerpt: highlight.transcriptExcerpt || '',
-      hook_text: hookText,
-      caption,
-      step: 'edit',
-      progress: 52,
-    });
-    addLog(jobId, 'info', `Selected ${(clipEnd - clipStart).toFixed(1)}s from ${Math.floor(clipStart / 60)}:${String(Math.floor(clipStart % 60)).padStart(2, '0')}. ${highlight.reason}.`);
-    addLog(jobId, 'info', 'Rendering 9:16 Reel with zoom punches, color grade, hook card and animated captions.');
-
-    const ass = buildAss({
-      words,
-      hookText,
-      clipStart,
-      clipEnd,
-      config,
-      source: { channel: chosen.channel, url: chosen.url },
-    });
+    if (!windows.length) {
+      const start = 0;
+      const end = Math.min(duration, clipDur);
+      if (end - start < 6) throw new Error('The source video is too short for a Reel.');
+      windows.push({ start, end });
+    }
 
     let musicPath = null;
     if (config.backgroundMusic) {
@@ -294,29 +273,101 @@ export async function runJob(jobId) {
       if (fs.existsSync(localMusic)) musicPath = localMusic;
     }
 
-    updateJob(jobId, { progress: 64 });
-    const rendered = await renderReel({
-      sourcePath: downloaded.file,
-      tempDir,
-      jobId,
-      clipStart,
-      clipEnd,
-      assContent: ass,
-      config,
-      musicPath,
-    });
-
     const baseForMedia = configReadiness(config).publicBaseUrl;
-    const publicVideoUrl = baseForMedia ? `${baseForMedia}/media/${rendered.outputFile}` : null;
-    updateJob(jobId, {
-      output_file: rendered.outputFile,
-      thumb_file: rendered.thumbFile,
-      video_url: publicVideoUrl,
-      status: 'ready',
-      step: 'ready',
-      progress: 90,
-    });
-    addLog(jobId, 'success', `Reel rendered (${humanSize((await import('node:fs')).statSync(rendered.outputPath).size)}).`);
+    const createdExtraJobs = [];
+    let firstRendered = null;
+
+    for (let wi = 0; wi < windows.length; wi += 1) {
+      const { start: clipStart, end: clipEnd } = windows[wi];
+      const clipWords = words.filter((w) => w.start >= clipStart - 0.08 && w.start < clipEnd - 0.05);
+      const hookText = clipWords.length >= 2
+        ? makeHookText(clipWords, chosen.title)
+        : (String(chosen.title || '').trim().slice(0, 42).toUpperCase() || 'STOP SCROLLING');
+      const transcriptExcerpt = clipWords.map((w) => w.text).join(' ').slice(0, 900);
+      const caption = buildPostCaption({
+        hookText,
+        transcriptExcerpt,
+        source: { channel: chosen.channel, url: chosen.url },
+        config,
+      });
+
+      const ass = buildAss({
+        words,
+        hookText,
+        clipStart,
+        clipEnd,
+        config,
+        source: { channel: chosen.channel, url: chosen.url },
+      });
+
+      const renderJobId = wi === 0 ? jobId : null;
+      const logPrefix = windows.length > 1 ? `Reel ${wi + 1}/${windows.length}: ` : '';
+      addLog(jobId, 'info', `${logPrefix}Rendering ${Math.round(clipEnd - clipStart)}s clip from ${Math.floor(clipStart / 60)}:${String(Math.floor(clipStart % 60)).padStart(2, '0')}.`);
+      updateJob(jobId, { step: 'edit', progress: wi === 0 ? 52 : Math.min(90, 52 + wi * 12) });
+
+      const rendered = await renderReel({
+        sourcePath: downloaded.file,
+        tempDir,
+        jobId: jobId,
+        clipStart,
+        clipEnd,
+        assContent: ass,
+        config,
+        musicPath,
+      });
+
+      const publicVideoUrl = baseForMedia ? `${baseForMedia}/media/${rendered.outputFile}` : null;
+      const size = (await import('node:fs')).statSync(rendered.outputPath).size;
+
+      if (wi === 0) {
+        updateJob(jobId, {
+          clip_start: clipStart,
+          clip_end: clipEnd,
+          highlight_reason: 'Evenly spaced clip from the video',
+          transcript_excerpt: transcriptExcerpt,
+          hook_text: hookText,
+          caption,
+          output_file: rendered.outputFile,
+          thumb_file: rendered.thumbFile,
+          video_url: publicVideoUrl,
+          status: 'ready',
+          step: 'ready',
+          progress: 90,
+        });
+        firstRendered = rendered;
+        addLog(jobId, 'success', `Reel rendered (${humanSize(size)}).`);
+      } else {
+        try {
+          const extraJob = createJob({ type: initial.type === 'upload' ? 'upload' : 'manual', sourceUrl: initial.source_url, publish: false });
+          updateJob(extraJob.id, {
+            source_id: chosen.id,
+            source_title: chosen.title,
+            source_channel: chosen.channel || '',
+            clip_start: clipStart,
+            clip_end: clipEnd,
+            highlight_reason: 'Evenly spaced clip from the video',
+            transcript_excerpt: transcriptExcerpt,
+            hook_text: hookText,
+            caption,
+            output_file: rendered.outputFile,
+            thumb_file: rendered.thumbFile,
+            video_url: publicVideoUrl,
+            status: 'ready',
+            step: 'ready',
+            progress: 90,
+          });
+          addLog(extraJob.id, 'info', `Extra Reel from the same source video.`);
+          addLog(extraJob.id, 'success', `Reel rendered (${humanSize(size)}).`);
+          createdExtraJobs.push(extraJob.id);
+        } catch (extraError) {
+          addWarning(jobId, `Extra Reel ${wi + 1} could not be saved: ${extraError.message || extraError}`);
+        }
+      }
+    }
+
+    if (createdExtraJobs.length) {
+      addLog(jobId, 'info', `Created ${createdExtraJobs.length} extra Reel${createdExtraJobs.length === 1 ? '' : 's'} from the same video (job IDs ${createdExtraJobs.join(', ')}).`);
+    }
 
     if (initial.publish_requested !== 1) {
       addLog(jobId, 'info', 'Preview only: publish was not requested for this run.');
