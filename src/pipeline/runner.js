@@ -338,7 +338,7 @@ export async function runJob(jobId) {
         addLog(jobId, 'success', `Reel rendered (${humanSize(size)}).`);
       } else {
         try {
-          const extraJob = createJob({ type: initial.type === 'upload' ? 'upload' : 'manual', sourceUrl: initial.source_url, publish: false });
+          const extraJob = createJob({ type: initial.type === 'upload' ? 'upload' : 'manual', sourceUrl: chosen.url, publish: false });
           updateJob(extraJob.id, {
             source_id: chosen.id,
             source_title: chosen.title,
