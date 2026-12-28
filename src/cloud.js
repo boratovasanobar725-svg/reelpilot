@@ -1,11 +1,13 @@
 // Cloud backup for hosts without a persistent disk (for example Render free plan).
-// It copies the SQLite database and the rendered Reels to a Supabase Storage bucket.
+// It copies the SQLite database and the rendered Reels to a Supabase Storage bucket,
+// or to a private GitHub repository when Supabase keys are not set.
 // On a fresh instance, the database is restored at startup and media files are
 // downloaded on first request.
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import * as github from './cloud-github.js';
 
 const env = (name) => String(process.env[name] || '').trim();
 
@@ -16,9 +18,15 @@ export function cloudSettings() {
   return { url, key, bucket };
 }
 
-export function cloudEnabled() {
+export function cloudBackend() {
   const { url, key } = cloudSettings();
-  return Boolean(url && key);
+  if (url && key) return 'supabase';
+  if (github.githubEnabled()) return 'github';
+  return '';
+}
+
+export function cloudEnabled() {
+  return Boolean(cloudBackend());
 }
 
 const MAX_MEDIA_BYTES = Math.max(5, Number(env('CLOUD_MAX_FILE_MB')) || 45) * 1024 * 1024;
@@ -108,6 +116,7 @@ async function listRemote(prefix) {
 
 // Called from db.js before the SQLite database is opened.
 export async function restoreDatabaseIfMissing(dbPath) {
+  if (cloudBackend() === 'github') return github.restoreDatabaseIfMissing(dbPath);
   if (!cloudEnabled()) return false;
   try {
     if (fs.existsSync(dbPath) && fs.statSync(dbPath).size > 0) return false;
@@ -139,7 +148,12 @@ let debounceTimer = null;
 let interval = null;
 
 export function scheduleCloudSync() {
-  if (!cloudEnabled()) return;
+  const backend = cloudBackend();
+  if (!backend) return;
+  if (backend === 'github') {
+    github.scheduleSync();
+    return;
+  }
   dirty = true;
   if (debounceTimer) return;
   debounceTimer = setTimeout(() => {
@@ -160,6 +174,7 @@ async function refreshUploaded() {
 }
 
 export async function syncNow() {
+  if (cloudBackend() === 'github') return github.syncNow();
   if (!cloudEnabled()) return;
   if (running) {
     rerun = true;
@@ -226,6 +241,7 @@ export async function syncNow() {
 
 // Download one rendered file from the cloud when it is missing on this instance.
 export async function fetchMediaFromCloud(name) {
+  if (cloudBackend() === 'github') return github.fetchMedia(name);
   if (!cloudEnabled()) return null;
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(String(name || ''))) return null;
   const { MEDIA_DIR } = await import('./db.js');
@@ -251,7 +267,7 @@ export async function fetchMediaFromCloud(name) {
 
 export function startCloudSync() {
   if (!cloudEnabled() || interval) return;
-  console.log('[cloud] Backup is on. The database and Reels are copied to cloud storage.');
+  console.log(`[cloud] Backup is on (${cloudBackend()}). The database and Reels are copied to cloud storage.`);
   interval = setInterval(() => {
     syncNow().catch(() => {});
   }, 30000);
@@ -267,5 +283,5 @@ export async function flushCloudSync(timeoutMs = 8000) {
 }
 
 export function cloudState() {
-  return { enabled: cloudEnabled(), dirty, running };
+  return { enabled: cloudEnabled(), backend: cloudBackend(), dirty, running };
 }

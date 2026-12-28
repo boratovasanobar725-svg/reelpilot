@@ -81,6 +81,8 @@ The file `render-free.yaml` is a Blueprint for Render's free plan. It has no dis
 
 ReelPilot can copy its database and rendered Reels to a free Supabase Storage bucket. After a sleep, restart, or deploy, the fresh instance restores the history and Reels from that bucket.
 
+If Supabase keys are not set, ReelPilot uses a private GitHub repository instead (`GITHUB_BACKUP_REPO=owner/name` plus `GITHUB_BACKUP_TOKEN`). ReelPilot creates the repository itself when it is missing. Each sync writes one fresh commit, and the newest 40 Reels are kept (`GITHUB_BACKUP_KEEP_MEDIA`). Files up to 30 MB are backed up (`GITHUB_MAX_FILE_MB`).
+
 Add these variables to the service environment:
 
 - `SUPABASE_URL` — the project URL, for example `https://abcdefgh.supabase.co`
