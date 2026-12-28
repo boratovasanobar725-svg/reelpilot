@@ -14,6 +14,7 @@ const { getConfig, saveConfig, getSecrets, publicConfig, applyConfigPatch, confi
 const { nextScheduledRun } = await import('./time.js');
 const { testInstagramConnection } = await import('./pipeline/instagram.js');
 const { kickWorker, workerState, recoverInterruptedJobs } = await import('./worker.js');
+const { startKeepAlive, stopKeepAlive } = await import('./keepalive.js');
 const { cloudEnabled, fetchMediaFromCloud, flushCloudSync, startCloudSync } = await import('./cloud.js');
 const { reschedule, startScheduler, stopScheduler, scheduledTaskCount } = await import('./scheduler.js');
 const { redactSensitive } = await import('./secrets.js');
@@ -479,6 +480,7 @@ cleanupOldTemp();
 syncPublicBaseUrl();
 startCloudSync();
 startScheduler();
+startKeepAlive();
 kickWorker();
 
 const server = app.listen(PORT, '0.0.0.0', () => {
@@ -489,6 +491,7 @@ const server = app.listen(PORT, '0.0.0.0', () => {
 function shutdown(signal) {
   console.log(`Received ${signal}; shutting down.`);
   stopScheduler();
+  stopKeepAlive();
   // Save the latest state to the cloud backup before the instance stops.
   flushCloudSync().finally(() => {
     server.close(() => process.exit(0));

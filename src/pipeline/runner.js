@@ -168,6 +168,9 @@ export async function runJob(jobId) {
 
     if (isLocal) {
       const localPath = initial.source_url.slice('local:'.length);
+      if (!fs.existsSync(localPath)) {
+        throw new Error('The upload was lost when the server restarted. Upload the video again.');
+      }
       chosen = { url: localPath, title: path.basename(localPath), channel: 'Uploaded', id: 'upload' };
       downloaded = { ok: true, file: localPath };
       subtitleFiles = [];

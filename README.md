@@ -93,6 +93,8 @@ How it works:
 - Each rendered Reel and thumbnail in `data/media` is uploaded once to `media/<file name>`.
 - At startup, if the local database is missing, ReelPilot downloads it before opening it.
 - A Reel is downloaded from the bucket the first time someone opens its `/media/...` link on the fresh instance.
+- While a job is queued or running, ReelPilot opens its own `/api/health` URL every 8 minutes. This keeps a free Render service awake during a long render, because the free plan stops a service after 15 minutes without HTTP traffic.
+- If the server restarts in the middle of a job, the job goes back to the queue one time and starts again by itself. A second restart marks it failed, and you can press Retry.
 
 Limits: the free bucket holds 1 GB, and each file must be at most 45 MB (`CLOUD_MAX_FILE_MB` changes the limit). Uploaded source videos are not copied to the bucket, so after a restart a half-finished upload cannot be retried; upload the file again. YouTube cookies that you set in the environment stay available. The sidebar shows "saved in cloud backup" when this backup is on.
 

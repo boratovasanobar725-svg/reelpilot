@@ -50,6 +50,7 @@ db.exec(`
     permalink TEXT,
     error TEXT,
     warnings TEXT NOT NULL DEFAULT '[]',
+    restarts INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     published_at TEXT
@@ -72,6 +73,9 @@ const jobColumns = db.prepare('PRAGMA table_info(jobs)').all().map((c) => c.name
 if (!jobColumns.includes('publish_requested')) {
   db.exec('ALTER TABLE jobs ADD COLUMN publish_requested INTEGER NOT NULL DEFAULT 1');
 }
+if (!jobColumns.includes('restarts')) {
+  db.exec('ALTER TABLE jobs ADD COLUMN restarts INTEGER NOT NULL DEFAULT 0');
+}
 
 const nowIso = () => new Date().toISOString();
 
@@ -91,7 +95,7 @@ export function updateJob(id, fields) {
   const allowed = new Set([
     'status', 'step', 'progress', 'publish_requested', 'slot_key', 'source_url', 'source_id', 'source_title', 'source_channel',
     'clip_start', 'clip_end', 'highlight_reason', 'transcript_excerpt', 'hook_text', 'caption', 'output_file',
-    'thumb_file', 'video_url', 'ig_container_id', 'ig_media_id', 'permalink', 'error', 'warnings', 'published_at',
+    'thumb_file', 'video_url', 'ig_container_id', 'ig_media_id', 'permalink', 'error', 'warnings', 'published_at', 'restarts',
   ]);
   const sets = [];
   const values = [];
