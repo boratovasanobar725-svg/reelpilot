@@ -1,5 +1,6 @@
 import { db, addLog } from '../db.js';
 import { searchYouTube, searchChannel } from './ytdlp.js';
+import { containsUnsafeContent } from './safety.js';
 
 function parseYoutubeId(url) {
   const m = /(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{6,})/.exec(String(url || ''));
@@ -69,6 +70,7 @@ export async function discoverCandidates(job, config, secrets) {
       const results = await searchYouTube(query, 6, config, secrets);
       for (const item of results) {
         if (!item.id || !item.title) continue;
+        if (containsUnsafeContent(item.title, item.channel)) continue;
         if (item.duration && (item.duration < 45 || item.duration > 2700)) continue;
         if (!found.has(item.id)) found.set(item.id, { ...item, id: item.id, url: `https://www.youtube.com/watch?v=${item.id}` });
       }
@@ -81,6 +83,7 @@ export async function discoverCandidates(job, config, secrets) {
       const results = await searchChannel(channelUrl, 12, config, secrets);
       for (const item of results) {
         if (!item.id || !item.title) continue;
+        if (containsUnsafeContent(item.title, item.channel)) continue;
         if (item.duration && (item.duration < 45 || item.duration > 2700)) continue;
         if (!found.has(item.id)) found.set(item.id, { ...item, id: item.id, url: `https://www.youtube.com/watch?v=${item.id}` });
       }
@@ -177,6 +180,7 @@ export async function discoverTelegramCandidates(config) {
       const text = textMatch
         ? decodeEntities(textMatch[1].replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
         : '';
+      if (containsUnsafeContent(text, channel)) continue;
       const msgId = post.split('/').pop();
       const sourceId = `tg-${channel}-${msgId}`;
       if (used.has(sourceId)) continue;
@@ -308,6 +312,7 @@ export async function discoverFallbackCandidates(job, config) {
         const description = String(meta?.metadata?.description || '').slice(0, 600);
         const score = relevance(`${title} ${description}`);
         if (score < 2) continue;
+        if (containsUnsafeContent(title, description, identifier)) continue;
         const sourceId = `ia-${identifier}-${hashString(picked.file.name) % 10000}`;
         if (used.has(sourceId)) continue;
         const creatorRaw = meta?.metadata?.creator || meta?.metadata?.uploader || 'Archive.org';

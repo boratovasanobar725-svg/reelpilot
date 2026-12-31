@@ -18,6 +18,7 @@ const { startKeepAlive, stopKeepAlive } = await import('./keepalive.js');
 const { cloudEnabled, fetchMediaFromCloud, flushCloudSync, startCloudSync } = await import('./cloud.js');
 const { reschedule, startScheduler, stopScheduler, scheduledTaskCount } = await import('./scheduler.js');
 const { redactSensitive } = await import('./secrets.js');
+const { purgeUnsafeReserveJobs } = await import('./pipeline/safety.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.resolve(process.cwd(), 'public');
@@ -476,6 +477,7 @@ function syncPublicBaseUrl() {
 
 // Initialize persistent state, clean leftovers from a previous process, and start the scheduler.
 recoverInterruptedJobs();
+purgeUnsafeReserveJobs();
 cleanupOldTemp();
 syncPublicBaseUrl();
 startCloudSync();

@@ -11,6 +11,7 @@ import { buildPostCaption } from './captions.js';
 import { localDateKey } from '../time.js';
 import { makeTempDir, probeDuration, probeResolution, renderReel, safeRemoveDir } from './editor.js';
 import { transcribeVideo } from './transcribe.js';
+import { containsUnsafeContent, SAFE_SKIP_REASON } from './safety.js';
 
 function explainMissingPublish(checks) {
   const missing = [];
@@ -138,6 +139,11 @@ export async function runJob(jobId) {
     let attemptCount = 0;
 
     const trySource = async (candidate) => {
+      if (containsUnsafeContent(candidate.title, candidate.channel)) {
+        addWarning(jobId, `Source skipped: ${SAFE_SKIP_REASON}`);
+        addLog(jobId, 'info', `Skipped source “${String(candidate.title || '').slice(0, 60)}”: ${SAFE_SKIP_REASON}`);
+        return;
+      }
       attemptCount += 1;
       const attemptDir = `${tempDir}/try-${attemptCount}`;
       updateJob(jobId, {
@@ -332,6 +338,11 @@ export async function runJob(jobId) {
         ? makeHookText(clipWords, chosen.title)
         : (String(chosen.title || '').trim().slice(0, 42).toUpperCase() || 'STOP SCROLLING');
       const transcriptExcerpt = clipWords.map((w) => w.text).join(' ').slice(0, 900);
+      if (containsUnsafeContent(chosen.title, chosen.channel, hookText, transcriptExcerpt)) {
+        addWarning(jobId, `${logPrefix}Reel skipped: ${SAFE_SKIP_REASON}`);
+        addLog(jobId, 'warn', `${logPrefix}Reel not made: ${SAFE_SKIP_REASON}`);
+        continue;
+      }
       const caption = buildPostCaption({
         hookText,
         transcriptExcerpt,
@@ -409,10 +420,11 @@ export async function runJob(jobId) {
       }
     }
 
-    if (firstRendered) {
-      // The main job stays "running" until every Reel from this source is done.
-      updateJob(jobId, { status: 'ready', step: 'ready', progress: 90 });
+    if (!firstRendered) {
+      throw new Error(`${SAFE_SKIP_REASON} No Reel was made from this source. The next run tries another video.`);
     }
+    // The main job stays "running" until every Reel from this source is done.
+    updateJob(jobId, { status: 'ready', step: 'ready', progress: 90 });
     if (createdExtraJobs.length) {
       addLog(jobId, 'info', `Created ${createdExtraJobs.length} extra Reel${createdExtraJobs.length === 1 ? '' : 's'} from the same video (job IDs ${createdExtraJobs.join(', ')}).`);
     }
