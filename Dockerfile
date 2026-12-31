@@ -7,7 +7,7 @@ ENV NODE_ENV=production \
     FFMPEG_PATH=ffmpeg \
     FFPROBE_PATH=ffprobe \
     WHISPER_CLI=/opt/whisper/bin/whisper-cli \
-    WHISPER_MODEL=/opt/whisper/models/ggml-tiny.en.bin
+    WHISPER_MODEL=/opt/whisper/models/ggml-base.bin
 
 # FFmpeg renders the Reels. Python runs yt-dlp. DejaVu fonts cover extra caption languages.
 RUN apt-get update \
@@ -28,8 +28,7 @@ RUN mkdir -p /opt/whisper/models \
     && curl -L -o /tmp/whisper-bin.tar.gz https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-x64.tar.gz \
     && tar -xzf /tmp/whisper-bin.tar.gz -C /opt/whisper \
     && mv /opt/whisper/whisper-bin-ubuntu-x64 /opt/whisper/bin \
-    && curl -L -o /opt/whisper/models/ggml-tiny.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin \
-    && curl -L -o /opt/whisper/models/ggml-base.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin \
+    && curl -L -o /opt/whisper/models/ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin \
     && rm -f /tmp/whisper-bin.tar.gz
 
 WORKDIR /app

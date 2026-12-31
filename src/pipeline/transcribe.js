@@ -34,13 +34,16 @@ function resolveWhisperCli() {
 function resolveWhisperModel() {
   const candidates = [
     process.env.WHISPER_MODEL,
-    // Small models finish much faster on a slow free server.
+    // Multilingual model: Uzbek and other languages need it.
+    '/opt/whisper/models/ggml-base.bin',
+    path.join(process.cwd(), 'tools', 'whisper', 'models', 'ggml-base.bin'),
+    '/opt/whisper/models/ggml-small.bin',
+    '/opt/whisper/ggml-base.bin',
+    '/usr/share/whisper/ggml-base.bin',
+    // English-only models as a last resort.
     '/opt/whisper/models/ggml-tiny.en.bin',
     path.join(process.cwd(), 'tools', 'whisper', 'models', 'ggml-tiny.en.bin'),
     '/opt/whisper/models/ggml-base.en.bin',
-    path.join(process.cwd(), 'tools', 'whisper', 'models', 'ggml-base.en.bin'),
-    '/opt/whisper/ggml-base.en.bin',
-    '/usr/share/whisper/ggml-base.en.bin',
   ];
   for (const candidate of candidates) {
     if (fileExists(candidate)) return candidate;
@@ -54,13 +57,14 @@ function whisperTimeoutMs() {
   return 8 * 60 * 1000;
 }
 
-function runWhisper(cli, model, audioPath, outputBase) {
+function runWhisper(cli, model, audioPath, outputBase, language) {
   return new Promise((resolve, reject) => {
     const threads = Math.max(1, Math.min(4, Number(process.env.WHISPER_THREADS) || 2));
+    const lang = /^[a-z]{2,3}$/.test(String(language || '')) ? String(language) : 'auto';
     const args = [
       '-m', model,
       '-f', audioPath,
-      '-l', 'en',
+      '-l', lang,
       '-t', String(threads),
       '-ojf',
       '-of', outputBase,
@@ -116,7 +120,7 @@ export function whisperAvailable() {
 
 // Transcribe the whole source, or one clip when start/duration are given.
 // Word times are relative to the start of the transcribed part.
-export async function transcribeVideo(sourcePath, onEvent = () => {}, { start = 0, duration = 0 } = {}) {
+export async function transcribeVideo(sourcePath, onEvent = () => {}, { start = 0, duration = 0, language = 'auto' } = {}) {
   const cli = resolveWhisperCli();
   const model = resolveWhisperModel();
   if (!cli || !model) return [];
@@ -140,7 +144,7 @@ export async function transcribeVideo(sourcePath, onEvent = () => {}, { start = 
     if (ffmpegResult.code !== 0 || !fs.existsSync(audioPath)) return [];
 
     onEvent({ type: 'start', model: path.basename(model) });
-    await runWhisper(cli, model, audioPath, outputBase);
+    await runWhisper(cli, model, audioPath, outputBase, language);
     onEvent({ type: 'done' });
     const jsonPath = `${outputBase}.json`;
     if (!fs.existsSync(jsonPath)) return [];
@@ -153,7 +157,7 @@ export async function transcribeVideo(sourcePath, onEvent = () => {}, { start = 
       const flushCurrent = () => {
         if (current && current.text.trim()) {
           const text = cleanWord(current.text);
-          if (!isSpecialToken(text) && /[A-Za-z0-9]/.test(text)) {
+          if (!isSpecialToken(text) && /[\p{L}\p{N}]/u.test(text)) {
             let start = Math.max(0, current.start / 1000);
             let end = Math.max(start + 0.12, current.end / 1000);
             raw.push({ text, start, end });
@@ -189,7 +193,7 @@ export async function transcribeVideo(sourcePath, onEvent = () => {}, { start = 
     const words = [];
     for (const item of raw) {
       const text = cleanWord(item.text);
-      if (!text || !/[A-Za-z0-9]/.test(text)) continue;
+      if (!text || !/[\p{L}\p{N}]/u.test(text)) continue;
       let start = Math.max(0, Number(item.start) || 0);
       if (words.length && start < words[words.length - 1].start - 0.05) continue;
       if (words.length && Math.abs(start - words[words.length - 1].start) < 0.03) {

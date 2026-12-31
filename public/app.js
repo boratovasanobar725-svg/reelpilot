@@ -236,6 +236,7 @@
     renderTopbar();
     renderNavState();
     renderDashboard();
+    renderLibrary();
     renderReels();
     renderHeroPhone();
     renderSettings(forceSettings);
@@ -479,6 +480,28 @@
     if (!parts.length && job.status === 'published') parts.push(`<span class="muted" style="font-size:11px;align-self:center">Published ${esc(fmtDate(job.published_at || job.updated_at))}</span>`);
     if (!parts.length && compact && job.status !== 'failed') parts.push(`<span class="muted" style="font-size:11px">${esc(info.label)}</span>`);
     return parts.join('');
+  }
+
+  function renderLibrary() {
+    const list = $('#libraryList');
+    if (!list || !state.data) return;
+    const items = state.data.library || [];
+    if (!items.length) {
+      list.innerHTML = '<p class="muted" style="margin-top:12px">The base is empty. Add an MP4 video above.</p>';
+      return;
+    }
+    list.innerHTML = items.map((item) => {
+      const dur = Math.round(item.duration || 0);
+      const left = Math.max(0, dur - Math.round(item.usedUntil || 0));
+      const sizeMb = (item.size || 0) / 1024 / 1024;
+      const status = item.status === 'processing'
+        ? 'Making Reels now…'
+        : `Waiting · about ${Math.max(1, Math.floor(left / 30))} Reels left in it`;
+      return `<div class="library-item" style="display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid rgba(0,0,0,.08)">
+        <div><b>${esc(item.name)}</b><div class="muted" style="font-size:13px">${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')} · ${sizeMb.toFixed(1)} MB · ${item.reelsMade || 0} Reels made · ${esc(status)}</div></div>
+        ${item.status === 'processing' ? '' : `<button class="btn btn-ghost" data-delete-library="${item.id}">Remove</button>`}
+      </div>`;
+    }).join('');
   }
 
   function renderReels() {
@@ -1031,6 +1054,68 @@
 
     $('#heroPrimaryBtn').addEventListener('click', () => switchView('settings'));
 
+    const libraryUploadBtn = $('#libraryUploadBtn');
+    if (libraryUploadBtn) {
+      libraryUploadBtn.addEventListener('click', async () => {
+        const status = $('#libraryStatus');
+        const files = $('#libraryFiles')?.files;
+        if (!files || !files.length) {
+          toast('Choose at least one MP4 video.', 'error');
+          return;
+        }
+        libraryUploadBtn.disabled = true;
+        try {
+          for (let i = 0; i < files.length; i += 1) {
+            const file = files[i];
+            if (!/\.mp4$/i.test(file.name)) {
+              throw new Error(`"${file.name}" is not an MP4 video. Only MP4 is accepted.`);
+            }
+            status.textContent = `Uploading ${i + 1} of ${files.length}: ${file.name} (${(file.size / 1024 / 1024).toFixed(0)} MB). Large files take time. Keep this page open...`;
+            let response;
+            try {
+              response = await fetch('/api/library/upload', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': file.type || 'video/mp4', 'X-Filename': file.name },
+                body: file,
+              });
+            } catch (err) {
+              throw new Error(`Upload of "${file.name}" failed: ${err?.message || 'network error'}.`);
+            }
+            if (!response.ok) {
+              let data = null;
+              try { data = await response.json(); } catch {}
+              throw new Error(data?.error || `Upload of "${file.name}" failed (${response.status}).`);
+            }
+          }
+          status.textContent = 'Added to the base. Reels start automatically.';
+          toast('Video added to the base.', 'success');
+          if ($('#libraryFiles')) $('#libraryFiles').value = '';
+          await refreshState();
+        } catch (error) {
+          status.textContent = '';
+          toast(error.message || 'Upload failed.', 'error');
+        } finally {
+          libraryUploadBtn.disabled = false;
+        }
+      });
+    }
+    const libraryList = $('#libraryList');
+    if (libraryList) {
+      libraryList.addEventListener('click', async (event) => {
+        const button = event.target.closest('[data-delete-library]');
+        if (!button) return;
+        if (!confirm('Remove this video from the base? Its file is deleted.')) return;
+        try {
+          await api(`/api/library/${button.dataset.deleteLibrary}`, { method: 'DELETE' });
+          await refreshState();
+          toast('Video removed.', 'success');
+        } catch (error) {
+          toast(error.message || 'Could not remove the video.', 'error');
+        }
+      });
+    }
+
     const batchRunBtn = $('#batchRunBtn');
     if (batchRunBtn) {
       batchRunBtn.addEventListener('click', async () => {
@@ -1050,12 +1135,8 @@
             await api('/api/batch', { method: 'POST', body: { sources: links, publish } });
           }
           if (files && files.length) {
-            const MAX_BYTES = 200 * 1024 * 1024;
             for (let i = 0; i < files.length; i += 1) {
               const file = files[i];
-              if (file.size > MAX_BYTES) {
-                throw new Error(`"${file.name}" is too large (${Math.round(file.size / 1024 / 1024)} MB). Max is 200 MB. Compress it first.`);
-              }
               status.textContent = `Uploading ${i + 1} of ${files.length}: ${file.name} (large files take a few minutes)...`;
               const controller = new AbortController();
               const timer = setTimeout(() => controller.abort(), 900000);

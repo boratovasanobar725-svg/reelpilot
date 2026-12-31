@@ -313,6 +313,21 @@
               <span id="batchStatus" class="save-state"></span>
             </div>
           </section>
+          <section class="card batch-card">
+            <header class="settings-head">
+              <div class="settings-ico lime"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+              <div><h3>Video base (long MP4 videos)</h3><p class="muted">Upload long MP4 videos here: podcasts, 20–30 minutes, any file size. ReelPilot cuts many 20–40s Reels from each video and never reuses the same seconds. A video removes itself from the base by itself when all its parts are used.</p></div>
+            </header>
+            <div class="field">
+              <label for="libraryFiles">Add MP4 videos</label>
+              <input id="libraryFiles" type="file" accept="video/mp4,.mp4" multiple>
+            </div>
+            <div class="save-cluster">
+              <button class="btn btn-primary" id="libraryUploadBtn">Upload to base</button>
+              <span id="libraryStatus" class="save-state"></span>
+            </div>
+            <div id="libraryList" class="library-list"></div>
+          </section>
           <div id="reelsList" class="reel-grid"></div>
           <div id="reelsEmpty" class="empty-card hidden">
             <div class="empty-art">◌</div>

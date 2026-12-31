@@ -35,7 +35,9 @@ export function buildPostCaption({ hookText, transcriptExcerpt, source, config }
     .join(' ');
   let credit = '';
   if (config.addCredit && source?.channel) {
-    credit = `Credit: ${source.channel}${source.url ? ` — ${source.url}` : ''}`;
+    const label = String(config.captionLanguage || '').toLowerCase().startsWith('uz') ? 'Manba' : 'Credit';
+    const link = source.url && /^https?:\/\//i.test(source.url) ? ` — ${source.url}` : '';
+    credit = `${label}: ${source.channel}${link}`;
   }
   const blocks = [hook, quote, cta, hashtags, credit].filter(Boolean);
   let caption = blocks.join('\n\n');

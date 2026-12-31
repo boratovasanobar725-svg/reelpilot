@@ -1,5 +1,5 @@
 import cron from 'node-cron';
-import { addLog, createJob, db, getJob, updateJob } from './db.js';
+import { addLog, createJob, db, getJob, listLibraryVideos, updateJob } from './db.js';
 import { configReadiness, getConfig, takeNextSourceLink } from './settings.js';
 import { localDateKey, localTimeKey } from './time.js';
 import { kickWorker } from './worker.js';
@@ -90,6 +90,14 @@ export function createProductionJob() {
   const ready = countReadyReserve();
   if (ready >= target) return;
   if (countActiveProduction() > 0) return;
+  // No source at all: do not create a job that can only fail.
+  const hasSource = Boolean(String(config.sourceLinks || '').trim())
+    || Boolean(String(config.telegramChannels || '').trim())
+    || listLibraryVideos().some((v) => v.status === 'waiting');
+  if (!hasSource) {
+    addLog(null, 'info', 'Reserve refill skipped: the video base is empty and no other source is set. Upload a long MP4 video in the video base.');
+    return;
+  }
   const now = new Date();
   const timezone = config.timezone || 'UTC';
   const need = target - ready;

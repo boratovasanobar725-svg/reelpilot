@@ -58,6 +58,18 @@ db.exec(`
     updated_at TEXT NOT NULL,
     published_at TEXT
   );
+  CREATE TABLE IF NOT EXISTS source_videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_name TEXT NOT NULL,
+    original_name TEXT,
+    size INTEGER NOT NULL DEFAULT 0,
+    duration REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'waiting',
+    used_until REAL NOT NULL DEFAULT 0,
+    reels_made INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id INTEGER,
@@ -156,4 +168,46 @@ export function addWarning(jobId, message) {
 
 export function appendLogs(jobId, level, messages) {
   for (const m of messages) addLog(jobId, level, m);
+}
+
+/* ---------------- Video base (uploaded long videos) ---------------- */
+
+export function listLibraryVideos() {
+  return db.prepare('SELECT * FROM source_videos ORDER BY id ASC').all();
+}
+
+export function getLibraryVideo(id) {
+  return db.prepare('SELECT * FROM source_videos WHERE id = ?').get(Number(id)) || null;
+}
+
+export function addLibraryVideo({ fileName, originalName, size = 0, duration = 0 }) {
+  const now = nowIso();
+  const info = db.prepare(`
+    INSERT INTO source_videos (file_name, original_name, size, duration, status, used_until, reels_made, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'waiting', 0, 0, ?, ?)
+  `).run(fileName, originalName || fileName, Number(size) || 0, Number(duration) || 0, now, now);
+  scheduleCloudSync();
+  return getLibraryVideo(Number(info.lastInsertRowid));
+}
+
+export function updateLibraryVideo(id, fields) {
+  const allowed = new Set(['status', 'duration', 'used_until', 'reels_made', 'size', 'original_name']);
+  const sets = [];
+  const values = [];
+  for (const [key, raw] of Object.entries(fields || {})) {
+    if (!allowed.has(key)) continue;
+    sets.push(`${key} = ?`);
+    values.push(raw ?? null);
+  }
+  if (!sets.length) return getLibraryVideo(id);
+  sets.push('updated_at = ?');
+  values.push(nowIso(), Number(id));
+  db.prepare(`UPDATE source_videos SET ${sets.join(', ')} WHERE id = ?`).run(...values);
+  scheduleCloudSync();
+  return getLibraryVideo(id);
+}
+
+export function removeLibraryVideo(id) {
+  db.prepare('DELETE FROM source_videos WHERE id = ?').run(Number(id));
+  scheduleCloudSync();
 }

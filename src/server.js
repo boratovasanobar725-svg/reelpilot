@@ -9,14 +9,15 @@ try {
 }
 
 const express = (await import('express')).default;
-const { db, DATA_DIR, MEDIA_DIR, TMP_DIR, FONTS_SRC, addLog, createJob, getJob, jobWarnings, updateJob } = await import('./db.js');
+const { db, DATA_DIR, MEDIA_DIR, TMP_DIR, FONTS_SRC, addLog, addLibraryVideo, createJob, getJob, getLibraryVideo, jobWarnings, listLibraryVideos, removeLibraryVideo, updateJob } = await import('./db.js');
 const { getConfig, saveConfig, getSecrets, publicConfig, applyConfigPatch, configReadiness, parseSourceLinks } = await import('./settings.js');
 const { nextScheduledRun } = await import('./time.js');
 const { testInstagramConnection } = await import('./pipeline/instagram.js');
 const { kickWorker, workerState, recoverInterruptedJobs } = await import('./worker.js');
 const { startKeepAlive, stopKeepAlive } = await import('./keepalive.js');
 const { cloudEnabled, fetchMediaFromCloud, flushCloudSync, startCloudSync } = await import('./cloud.js');
-const { reschedule, startScheduler, stopScheduler, scheduledTaskCount } = await import('./scheduler.js');
+const { createProductionJob, reschedule, startScheduler, stopScheduler, scheduledTaskCount } = await import('./scheduler.js');
+const { probeDuration } = await import('./pipeline/editor.js');
 const { redactSensitive } = await import('./secrets.js');
 const { purgeUnsafeReserveJobs } = await import('./pipeline/safety.js');
 
@@ -185,6 +186,16 @@ function buildState(req) {
   const logs = db.prepare('SELECT id, job_id, level, message, created_at FROM logs ORDER BY id DESC LIMIT 90').all().reverse();
   const nextRun = config.scheduleEnabled ? nextScheduledRun(config.scheduleTimes, config.timezone) : null;
   const activeCount = db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE status IN ('queued', 'running')").get().count;
+  const library = listLibraryVideos().map((item) => ({
+    id: Number(item.id),
+    name: item.original_name || item.file_name,
+    size: Number(item.size) || 0,
+    duration: Number(item.duration) || 0,
+    status: item.status,
+    usedUntil: Number(item.used_until) || 0,
+    reelsMade: Number(item.reels_made) || 0,
+    createdAt: item.created_at,
+  }));
   return {
     authenticated: true,
     settings: publicConfig(config),
@@ -200,6 +211,7 @@ function buildState(req) {
       activeTasks: scheduledTaskCount(),
     },
     jobs,
+    library,
     stats: {
       published: counts.published || 0,
       ready: counts.ready || 0,
@@ -366,37 +378,110 @@ app.post('/api/batch', requireAuth, (req, res) => {
   return res.status(202).json({ ok: true, jobIds: created });
 });
 
+// Video base: long MP4 videos uploaded by the user. No size limit. Each video is
+// cut into many Reels and leaves the base by itself when it is used up.
+app.post('/api/library/upload', requireAuth, (req, res) => {
+  const rawName = String(req.headers['x-filename'] || 'video.mp4');
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || 'video.mp4';
+  if (!/\.mp4$/i.test(safeName)) {
+    req.resume();
+    return res.status(400).json({ error: 'Only MP4 videos are accepted.' });
+  }
+  const uploadsDir = path.join(DATA_DIR, 'uploads');
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  const dest = path.join(uploadsDir, `${Date.now()}-lib-${safeName}`);
+  let received = 0;
+  let aborted = false;
+  const out = fs.createWriteStream(dest);
+  req.on('data', (chunk) => { received += chunk.length; });
+  req.on('aborted', () => {
+    aborted = true;
+    out.destroy();
+    fs.rm(dest, { force: true }, () => {});
+  });
+  req.pipe(out);
+  out.on('error', () => {
+    if (!res.headersSent) res.status(500).json({ error: 'Could not save the uploaded file.' });
+  });
+  out.on('finish', async () => {
+    if (aborted) return;
+    if (!received) {
+      fs.rm(dest, { force: true }, () => {});
+      if (!res.headersSent) res.status(400).json({ error: 'The uploaded file is empty.' });
+      return;
+    }
+    let duration = 0;
+    try {
+      duration = await probeDuration(dest);
+    } catch {
+      duration = 0;
+    }
+    if (!duration || duration < 6) {
+      fs.rm(dest, { force: true }, () => {});
+      if (!res.headersSent) res.status(400).json({ error: 'This MP4 cannot be read or is shorter than 6 seconds.' });
+      return;
+    }
+    try {
+      const item = addLibraryVideo({ fileName: path.basename(dest), originalName: rawName, size: received, duration });
+      addLog(null, 'info', `Video added to the base: ${rawName} (${Math.round(duration)}s).`);
+      createProductionJob();
+      if (!res.headersSent) {
+        res.status(202).json({ ok: true, item: { id: Number(item.id), name: item.original_name, duration: item.duration, size: item.size } });
+      }
+    } catch (error) {
+      if (!res.headersSent) res.status(500).json({ error: error.message || 'Upload failed.' });
+    }
+  });
+});
+
+app.delete('/api/library/:id', requireAuth, (req, res) => {
+  const item = getLibraryVideo(req.params.id);
+  if (!item) return res.status(404).json({ error: 'Video not found in the base.' });
+  if (item.status === 'processing') return res.status(409).json({ error: 'This video is in use right now. Try again after the current run.' });
+  try {
+    fs.rmSync(path.join(DATA_DIR, 'uploads', item.file_name), { force: true });
+  } catch {
+    // Ignore a missing file.
+  }
+  removeLibraryVideo(item.id);
+  addLog(null, 'info', `Video removed from the base: ${item.original_name || item.file_name}.`);
+  return res.json({ ok: true });
+});
+
+app.delete('/api/jobs/:id', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid job ID.' });
+  const job = getJob(id);
+  if (!job) return res.status(404).json({ error: 'Job not found.' });
+  if (job.status === 'published') return res.status(409).json({ error: 'Published Reels cannot be deleted here.' });
+  if (['queued', 'running'].includes(job.status)) return res.status(409).json({ error: 'This job is running. Try again when it is done.' });
+  try {
+    if (job.output_file) fs.rmSync(path.join(MEDIA_DIR, job.output_file), { force: true });
+    if (job.thumb_file) fs.rmSync(path.join(MEDIA_DIR, job.thumb_file), { force: true });
+  } catch {
+    // The cloud backup removes unused files at the next sync.
+  }
+  db.prepare('DELETE FROM jobs WHERE id = ?').run(id);
+  addLog(null, 'info', `Reel job ${id} deleted.`);
+  return res.json({ ok: true });
+});
+
 app.post('/api/upload-video', requireAuth, (req, res) => {
   const rawName = String(req.headers['x-filename'] || 'upload.mp4');
   const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'upload.mp4';
   const uploadsDir = path.join(DATA_DIR, 'uploads');
   fs.mkdirSync(uploadsDir, { recursive: true });
   const dest = path.join(uploadsDir, `${Date.now()}-${safeName}`);
-  const MAX_BYTES = 200 * 1024 * 1024;
-  const declared = Number(req.headers['content-length'] || 0);
-  if (declared > MAX_BYTES) {
-    req.resume();
-    return res.status(413).json({ error: `The file is too large (${Math.round(declared / 1024 / 1024)} MB). Max is 200 MB.` });
-  }
   let received = 0;
-  let tooLarge = false;
   const out = fs.createWriteStream(dest);
   req.on('data', (chunk) => {
     received += chunk.length;
-    if (received > MAX_BYTES && !tooLarge) {
-      tooLarge = true;
-      out.destroy();
-      fs.rm(dest, { force: true }, () => {});
-      req.resume();
-      if (!res.headersSent) res.status(413).json({ error: 'The file is too large. Max is 200 MB.' });
-    }
   });
   req.pipe(out);
   out.on('error', () => {
     if (!res.headersSent) res.status(500).json({ error: 'Could not save the uploaded file.' });
   });
   out.on('finish', () => {
-    if (tooLarge) return;
     if (!received) {
       fs.rm(dest, { force: true }, () => {});
       if (!res.headersSent) res.status(400).json({ error: 'The uploaded file is empty.' });
@@ -483,6 +568,7 @@ function syncPublicBaseUrl() {
 }
 
 // Initialize persistent state, clean leftovers from a previous process, and start the scheduler.
+db.prepare("UPDATE source_videos SET status = 'waiting' WHERE status = 'processing'").run();
 recoverInterruptedJobs();
 purgeUnsafeReserveJobs();
 cleanupOldTemp();
