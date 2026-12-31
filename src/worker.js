@@ -21,8 +21,8 @@ async function processQueue() {
   try {
     do {
       rerunRequested = false;
-      // Uploaded files first, so a slow link job never keeps a user waiting.
-      const next = db.prepare("SELECT id FROM jobs WHERE status = 'queued' ORDER BY CASE WHEN source_url LIKE 'local:%' THEN 0 ELSE 1 END, id ASC LIMIT 1").get();
+      // Uploaded files first, then Reels that wait to be published, then new production.
+      const next = db.prepare("SELECT id FROM jobs WHERE status = 'queued' ORDER BY CASE WHEN source_url LIKE 'local:%' THEN 0 WHEN output_file IS NOT NULL THEN 1 ELSE 2 END, id ASC LIMIT 1").get();
       if (!next) break;
       currentJobId = next.id;
       try {

@@ -361,6 +361,11 @@
                 <small>One video link per line. Each run takes the first link and makes one Reel. When the list is empty, ReelPilot searches YouTube. Use only videos you may reuse.</small>
                 <small id="sourceQueueStatus">0 links waiting.</small>
               </div>
+              <div class="field">
+                <label for="f-telegramChannels">Telegram channels <span class="optional">optional</span></label>
+                <textarea id="f-telegramChannels" rows="2" placeholder="https://t.me/YourChannel"></textarea>
+                <small>Public channels. When YouTube is blocked, ReelPilot takes the newest videos from here, then from Archive.org. One link per line. Use only videos you may reuse.</small>
+              </div>
               <div class="field-row">
                 <div class="field">
                   <label for="f-clipMin">Shortest clip (seconds)</label>
@@ -472,8 +477,13 @@
               </label>
               <div class="field">
                 <label for="f-dailyPostCount">Videos per day</label>
-                <input id="f-dailyPostCount" type="number" min="1" max="8" step="1">
-                <small>How many Reels the engine makes and posts each day. It uses your post times below and stops when it reaches this number. Use 1 to 8.</small>
+                <input id="f-dailyPostCount" type="number" min="1" max="50" step="1">
+                <small>Used when continuous production is off. Continuous mode posts one Reel every interval below, up to Instagram's limit of 50 per day.</small>
+              </div>
+              <div class="field">
+                <label for="f-reserveTarget">Reserve size (finished Reels)</label>
+                <input id="f-reserveTarget" type="number" min="1" max="100" step="1">
+                <small>The engine keeps this many finished Reels ready. A published Reel leaves the reserve, and the engine makes a new one to fill it again.</small>
               </div>
               <div class="field">
                 <label class="master-switch" style="margin-top:4px">
@@ -483,12 +493,12 @@
                   </div>
                   <input type="checkbox" id="f-continuousProduction" class="switch">
                 </label>
-                <small>When on, the engine makes one Reel every few minutes up to your daily number, instead of only at the post times. Good for a steady feed.</small>
+                <small>When on, the engine posts one Reel from the reserve every interval below, all day, and refills the reserve to its target. Post times are not used.</small>
               </div>
               <div class="field" id="intervalField">
                 <label for="f-productionIntervalMinutes">Minutes between Reels</label>
                 <input id="f-productionIntervalMinutes" type="number" min="5" max="120" step="5">
-                <small>How often a new Reel is started in continuous mode. 15 is a good value.</small>
+                <small>In continuous mode, one Reel is posted from the reserve every N minutes, and one new Reel is made to replace it. 15 is a good value.</small>
               </div>
               <div class="field">
                 <label>Post times</label>

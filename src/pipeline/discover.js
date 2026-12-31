@@ -115,6 +115,87 @@ export async function discoverCandidates(job, config, secrets) {
   return { candidates: fresh.length ? fresh : all, searchErrors: errors };
 }
 
+// Public Telegram channels. Their web preview shows direct video links, so no
+// keys are needed and cloud servers are not blocked. Add channels in Settings.
+function telegramChannelName(line) {
+  const text = String(line || '').trim();
+  if (!text) return '';
+  const match = /(?:https?:\/\/)?(?:www\.)?t\.me\/(?:s\/)?([A-Za-z0-9_]{3,64})\/?$/i.exec(text)
+    || /^@?([A-Za-z0-9_]{3,64})$/.exec(text);
+  return match ? match[1] : '';
+}
+
+function decodeEntities(text) {
+  return String(text || '')
+    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ');
+}
+
+function parseClockDuration(text) {
+  const parts = String(text || '').trim().split(':').map(Number);
+  if (parts.some((n) => !Number.isFinite(n))) return 0;
+  return parts.reduce((seconds, part) => seconds * 60 + part, 0);
+}
+
+export async function discoverTelegramCandidates(config) {
+  const channels = [];
+  for (const line of String(config?.telegramChannels || '').split(/\r?\n/)) {
+    const name = telegramChannelName(line);
+    if (name && !channels.includes(name)) channels.push(name);
+    if (channels.length >= 10) break;
+  }
+  if (!channels.length) return [];
+
+  const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();
+  const usedRows = db.prepare("SELECT source_id FROM jobs WHERE source_id LIKE 'tg-%' AND created_at >= ?").all(cutoff);
+  const used = new Set(usedRows.map((row) => row.source_id));
+  const candidates = [];
+
+  for (const channel of channels) {
+    if (candidates.length >= 8) break;
+    let html = '';
+    try {
+      const response = await fetch(`https://t.me/s/${encodeURIComponent(channel)}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36' },
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!response.ok) continue;
+      html = await response.text();
+    } catch {
+      continue;
+    }
+    for (const part of html.split('data-post="').slice(1)) {
+      if (candidates.length >= 8) break;
+      const post = part.slice(0, part.indexOf('"'));
+      if (!post) continue;
+      const video = /<video[^>]+src="([^"]+)"/.exec(part);
+      if (!video) continue;
+      const dur = /tgme_widget_message_video_duration[^>]*>([^<]+)</.exec(part);
+      const seconds = dur ? parseClockDuration(dur[1]) : 0;
+      if (seconds && (seconds < 45 || seconds > 1800)) continue;
+      const textMatch = /class="tgme_widget_message_text[^"]*"[^>]*>([\s\S]*?)<\/div>/.exec(part);
+      const text = textMatch
+        ? decodeEntities(textMatch[1].replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
+        : '';
+      const msgId = post.split('/').pop();
+      const sourceId = `tg-${channel}-${msgId}`;
+      if (used.has(sourceId)) continue;
+      used.add(sourceId);
+      candidates.push({
+        id: sourceId,
+        url: `https://t.me/${post}`,
+        downloadUrl: decodeEntities(video[1]),
+        title: (text.slice(0, 100) || `Telegram video from @${channel}`),
+        channel: `Telegram @${channel}`,
+        duration: seconds,
+        viewCount: 0,
+        query: 'telegram',
+      });
+    }
+  }
+  return candidates;
+}
+
 // Free public library fallback. Archive.org allows direct downloads from cloud servers
 // and needs no keys, so the schedule still makes Reels when YouTube blocks this server.
 async function fetchArchiveJson(url, timeoutMs = 20000) {
@@ -144,7 +225,7 @@ function pickArchiveVideoFile(meta) {
     if (!/\.(mp4|m4v|mov|webm)$/i.test(name)) continue;
     if (file.private === 'true') continue;
     const size = Number(file.size) || 0;
-    if (size && (size < 1 * 1024 * 1024 || size > 200 * 1024 * 1024)) continue;
+    if (size && (size < 1 * 1024 * 1024 || size > 160 * 1024 * 1024)) continue;
     const length = parseLength(file.length);
     if (length && (length < 60 || length > 3000)) continue;
     const format = String(file.format || '').toLowerCase();
@@ -157,6 +238,9 @@ function pickArchiveVideoFile(meta) {
     if (height >= 1080) score += 3;
     else if (height >= 720) score += 2;
     if (length >= 90 && length <= 900) score += 1;
+    // A smaller file downloads faster on a slow server.
+    if (size && size <= 60 * 1024 * 1024) score += 2;
+    else if (size && size <= 120 * 1024 * 1024) score += 1;
     if (!best || score > best.score) best = { file, score, length, size };
   }
   return best;

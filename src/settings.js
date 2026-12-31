@@ -27,9 +27,11 @@ export const DEFAULT_CONFIG = {
   captionCta: 'Save this for the day you need it.',
   hashtags: '#motivation #discipline #mindset #success #selfimprovement #consistency',
   scheduleEnabled: false,
-  dailyPostCount: 3,
+  dailyPostCount: 50,
   productionIntervalMinutes: 15,
   continuousProduction: true,
+  reserveTarget: 30,
+  telegramChannels: '',
   scheduleTimes: ['09:00', '12:00', '13:00'],
   timezone: 'UTC',
   autoPublish: false,
@@ -161,7 +163,7 @@ export function applyConfigPatch(patch, base = getConfig()) {
   const errors = [];
   const has = (key) => Object.prototype.hasOwnProperty.call(patch, key);
 
-  const stringFields = ['niche', 'queries', 'channels', 'sourceLinks', 'captionLanguage', 'hookWords', 'captionCta', 'hashtags', 'zoomIntensity', 'publishProvider', 'igHost', 'igUserId', 'uploadPostUser', 'timezone'];
+  const stringFields = ['niche', 'queries', 'channels', 'sourceLinks', 'captionLanguage', 'hookWords', 'captionCta', 'hashtags', 'zoomIntensity', 'publishProvider', 'igHost', 'igUserId', 'uploadPostUser', 'timezone', 'telegramChannels'];
   for (const key of stringFields) {
     if (!has(key)) continue;
     if (typeof patch[key] !== 'string') {
@@ -189,10 +191,19 @@ export function applyConfigPatch(patch, base = getConfig()) {
 
   if (has('dailyPostCount')) {
     const count = Number(patch.dailyPostCount);
-    if (!Number.isInteger(count) || count < 1 || count > 8) {
-      errors.push('Videos per day must be a whole number from 1 to 8.');
+    if (!Number.isInteger(count) || count < 1 || count > 50) {
+      errors.push('Videos per day must be a whole number from 1 to 50.');
     } else {
       next.dailyPostCount = count;
+    }
+  }
+
+  if (has('reserveTarget')) {
+    const target = Number(patch.reserveTarget);
+    if (!Number.isInteger(target) || target < 1 || target > 100) {
+      errors.push('Reserve size must be a whole number from 1 to 100.');
+    } else {
+      next.reserveTarget = target;
     }
   }
 

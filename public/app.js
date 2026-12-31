@@ -651,9 +651,10 @@
     const count = Math.round(Number($('#f-dailyPostCount').value)) || 3;
     const continuous = $('#f-continuousProduction').checked;
     const interval = Math.round(Number($('#f-productionIntervalMinutes').value)) || 15;
-    $('#continuousNote').textContent = continuous ? `On — one Reel every ${interval} minutes, up to ${count} per day` : 'Off — uses post times below';
+    const reserve = Math.round(Number($('#f-reserveTarget').value)) || 30;
+    $('#continuousNote').textContent = continuous ? `On — posts one Reel every ${interval} minutes, reserve ${reserve}` : 'Off — uses post times below';
     $('#masterSwitchNote').textContent = enabled
-      ? (continuous ? `On — up to ${count} video${count === 1 ? '' : 's'} per day, one every ${interval} min, ${tz}` : `On — up to ${count} video${count === 1 ? '' : 's'} per day, ${tz}`)
+      ? (continuous ? `On — one Reel every ${interval} min, reserve of ${reserve} ready, ${tz}` : `On — up to ${count} video${count === 1 ? '' : 's'} per day, ${tz}`)
       : 'Off — nothing runs on its own';
   }
 
@@ -674,10 +675,11 @@
     $('#f-queries').value = s.queries || '';
     $('#f-channels').value = s.channels || '';
     $('#f-sourceLinks').value = s.sourceLinks || '';
+    $('#f-telegramChannels').value = s.telegramChannels || '';
     const remaining = state.data.sourceQueueRemaining || 0;
     $('#sourceQueueStatus').textContent = remaining
       ? `${remaining} link${remaining === 1 ? '' : 's'} waiting. Each run uses the first one.`
-      : 'No links waiting. Runs will search YouTube.';
+      : 'No links waiting. Runs search public sources.';
     $('#f-clipMin').value = s.clipMin;
     $('#f-clipMax').value = s.clipMax;
     const langSelect = $('#f-captionLanguage');
@@ -701,6 +703,7 @@
     $('#f-dailyPostCount').value = s.dailyPostCount || 3;
     $('#f-continuousProduction').checked = Boolean(s.continuousProduction);
     $('#f-productionIntervalMinutes').value = s.productionIntervalMinutes || 15;
+    $('#f-reserveTarget').value = s.reserveTarget || 30;
     $('#f-timezone').value = s.timezone || 'UTC';
     $('#f-autoPublish').checked = Boolean(s.autoPublish);
     $('#f-shareToFeed').checked = Boolean(s.shareToFeed);
@@ -762,6 +765,7 @@
       queries: val('f-queries'),
       channels: val('f-channels'),
       sourceLinks: val('f-sourceLinks'),
+      telegramChannels: val('f-telegramChannels'),
       clipMin: Number(val('f-clipMin')),
       clipMax: Number(val('f-clipMax')),
       captionLanguage: val('f-captionLanguage'),
@@ -779,6 +783,7 @@
       dailyPostCount: Number(val('f-dailyPostCount')),
       continuousProduction: checked('f-continuousProduction'),
       productionIntervalMinutes: Number(val('f-productionIntervalMinutes')),
+      reserveTarget: Number(val('f-reserveTarget')),
       scheduleTimes: state.formTimes,
       timezone: val('f-timezone'),
       autoPublish: checked('f-autoPublish'),
@@ -982,7 +987,7 @@
       if (!(target instanceof Element)) return;
       if (target.closest('#view-settings') && target.id !== 'timeInput') {
         if (!state.settingsDirty) markDirty(true);
-        if (['f-scheduleEnabled', 'f-timezone', 'f-dailyPostCount', 'f-continuousProduction', 'f-productionIntervalMinutes'].includes(target.id)) updateScheduleNoteFromForm();
+        if (['f-scheduleEnabled', 'f-timezone', 'f-dailyPostCount', 'f-continuousProduction', 'f-productionIntervalMinutes', 'f-reserveTarget'].includes(target.id)) updateScheduleNoteFromForm();
       }
     });
     document.addEventListener('change', (event) => {
@@ -990,7 +995,7 @@
       if (!(target instanceof Element)) return;
       if (target.closest('#view-settings') && target.id !== 'timeInput') {
         if (!state.settingsDirty) markDirty(true);
-        if (['f-scheduleEnabled', 'f-timezone', 'f-dailyPostCount', 'f-continuousProduction', 'f-productionIntervalMinutes'].includes(target.id)) updateScheduleNoteFromForm();
+        if (['f-scheduleEnabled', 'f-timezone', 'f-dailyPostCount', 'f-continuousProduction', 'f-productionIntervalMinutes', 'f-reserveTarget'].includes(target.id)) updateScheduleNoteFromForm();
       }
     });
 

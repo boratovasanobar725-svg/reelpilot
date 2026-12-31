@@ -23,11 +23,13 @@ export async function pingIfBusy() {
   if (pinging) return;
   const url = publicUrl();
   if (!url) return;
-  if (cloudEnabled()) {
+  const automationOn = Boolean(getConfig().scheduleEnabled);
+  if (cloudEnabled() && !automationOn) {
     // With cloud backup, sleep is safe between jobs. Only stay awake during active work.
     const active = db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE status IN ('queued', 'running')").get().count;
     if (!active) return;
   }
+  // When automation is on, stay awake all the time so the reserve and publish timers run.
   if (Date.now() - lastPing < PING_EVERY_MS) return;
   pinging = true;
   try {

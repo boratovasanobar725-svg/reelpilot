@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { addLog, addWarning, DATA_DIR, db, createJob, getJob, jobWarnings, updateJob } from '../db.js';
+import { addLog, addWarning, DATA_DIR, MEDIA_DIR, db, createJob, getJob, jobWarnings, updateJob } from '../db.js';
 import { getConfig, getSecrets, configReadiness } from '../settings.js';
 import { redactSensitive } from '../secrets.js';
-import { discoverCandidates, discoverFallbackCandidates } from './discover.js';
+import { discoverCandidates, discoverFallbackCandidates, discoverTelegramCandidates } from './discover.js';
 import { downloadAuxFile, downloadDirectVideo, downloadSubtitles, downloadVideo } from './ytdlp.js';
 import { buildAss, wordsFromSubtitleFiles } from './subtitles.js';
-import { makeHookText, pickHighlightFromAudio, pickHighlightFromWords } from './highlight.js';
+import { makeHookText } from './highlight.js';
 import { buildPostCaption } from './captions.js';
 import { localDateKey } from '../time.js';
 import { makeTempDir, probeDuration, probeResolution, renderReel, safeRemoveDir } from './editor.js';
@@ -72,7 +72,16 @@ export async function publishExistingJob(jobId) {
       published_at: new Date().toISOString(),
     });
     addLog(jobId, 'success', result.permalink ? `Published to Instagram: ${result.permalink}` : `Published to Instagram (media ID ${result.mediaId}).`);
-    return updated;
+    // A published Reel leaves the reserve: remove its files and free the space.
+    try {
+      if (job.output_file) fs.rmSync(path.join(MEDIA_DIR, job.output_file), { force: true });
+      if (job.thumb_file) fs.rmSync(path.join(MEDIA_DIR, job.thumb_file), { force: true });
+    } catch {
+      // The cloud backup removes the file at the next sync even if this fails.
+    }
+    const cleaned = updateJob(jobId, { output_file: null, thumb_file: null });
+    addLog(jobId, 'info', 'Published Reel removed from the reserve.');
+    return cleaned || updated;
   } catch (error) {
     const message = redactSensitive(error.message || 'Instagram publishing failed.');
     updateJob(jobId, {
@@ -104,14 +113,21 @@ export async function runJob(jobId) {
     if (isLocal) {
       tempDir = makeTempDir(jobId);
     } else {
-      try {
-        const discovery = await discoverCandidates(initial, config, secrets);
-        candidates = discovery.candidates;
-        for (const warning of discovery.searchErrors.slice(0, 2)) addWarning(jobId, `Search warning: ${warning}`);
-        addLog(jobId, 'info', `Found ${candidates.length} candidate video${candidates.length === 1 ? '' : 's'}.`);
-      } catch (error) {
-        searchError = error.message || 'Search failed.';
-        addWarning(jobId, `Search warning: ${searchError}`);
+      // Auto runs without cookies skip YouTube: it blocks cloud servers, and every
+      // failed attempt costs about a minute. Public sources are used instead.
+      const skipYoutube = initial.type === 'scheduled' && !initial.source_url && !secrets.ytCookies;
+      if (skipYoutube) {
+        addLog(jobId, 'info', 'YouTube needs cookies on this server. Using public sources instead.');
+      } else {
+        try {
+          const discovery = await discoverCandidates(initial, config, secrets);
+          candidates = discovery.candidates;
+          for (const warning of discovery.searchErrors.slice(0, 2)) addWarning(jobId, `Search warning: ${warning}`);
+          addLog(jobId, 'info', `Found ${candidates.length} candidate video${candidates.length === 1 ? '' : 's'}.`);
+        } catch (error) {
+          searchError = error.message || 'Search failed.';
+          addWarning(jobId, `Search warning: ${searchError}`);
+        }
       }
       tempDir = makeTempDir(jobId);
     }
@@ -182,9 +198,26 @@ export async function runJob(jobId) {
       await trySource(candidate);
     }
 
-    // Only scheduled runs may fall back to the public library; manual and uploaded sources keep their chosen topic.
+    // Only scheduled runs may fall back to public sources; manual and uploaded sources keep their chosen topic.
     if (!downloaded && !isLocal && initial.type === 'scheduled') {
-      addLog(jobId, 'info', 'No YouTube download worked. Checking the free public video library (Archive.org) instead.');
+      let telegramCandidates = [];
+      try {
+        telegramCandidates = await discoverTelegramCandidates(config);
+      } catch (error) {
+        addWarning(jobId, `Telegram search failed: ${error.message || error}`);
+      }
+      if (telegramCandidates.length) {
+        addLog(jobId, 'info', `Found ${telegramCandidates.length} video${telegramCandidates.length === 1 ? '' : 's'} in Telegram channels.`);
+        for (const candidate of telegramCandidates.slice(0, 3)) {
+          if (downloaded) break;
+          await trySource(candidate);
+        }
+      } else if (String(config.telegramChannels || '').trim()) {
+        addLog(jobId, 'info', 'No new video was found in the Telegram channels.');
+      }
+    }
+    if (!downloaded && !isLocal && initial.type === 'scheduled') {
+      addLog(jobId, 'info', 'Checking the free public video library (Archive.org) instead.');
       let fallbackCandidates = [];
       try {
         fallbackCandidates = await discoverFallbackCandidates(initial, config);
@@ -209,23 +242,13 @@ export async function runJob(jobId) {
     addLog(jobId, 'info', `Downloaded ${chosen.title ? `“${chosen.title}”` : 'the source video'} (${Math.round(duration)} seconds).`);
 
     updateJob(jobId, { step: 'analyze', progress: 42 });
-    let words = wordsFromSubtitleFiles(subtitleFiles);
-    if (words.length >= 8) {
-      addLog(jobId, 'info', `Read ${words.length} timed caption words for subtitles.`);
+    const captionWords = wordsFromSubtitleFiles(subtitleFiles);
+    if (captionWords.length >= 8) {
+      addLog(jobId, 'info', `Read ${captionWords.length} timed caption words for subtitles.`);
     } else {
-      addLog(jobId, 'info', 'No usable captions found. Trying speech recognition for subtitles.');
-      const sttStartedAt = Date.now();
-      const transcribed = await transcribeVideo(downloaded.file, (event) => {
-        if (event.type === 'start') addLog(jobId, 'info', `Speech recognition started (${event.model}). On the free server this can take a few minutes.`);
-        if (event.type === 'error') addLog(jobId, 'warn', `Speech recognition did not finish: ${event.message}`);
-        if (event.type === 'done') addLog(jobId, 'info', `Speech recognition finished in ${Math.round((Date.now() - sttStartedAt) / 1000)}s.`);
-      });
-      if (transcribed.length >= 8) {
-        words = transcribed;
-        addLog(jobId, 'info', `Recognized ${words.length} timed words for subtitles.`);
-      } else {
-        addLog(jobId, 'info', 'Speech recognition unavailable or found no words. Subtitles will be skipped for this run.');
-      }
+      // Speech recognition runs on each small clip instead of the whole source,
+      // so a long source video never hits the time limit.
+      addLog(jobId, 'info', 'No usable captions found. Speech recognition runs on each clip.');
     }
 
     // Hook finding is skipped: take several evenly spaced nice moments from the video.
@@ -279,7 +302,32 @@ export async function runJob(jobId) {
 
     for (let wi = 0; wi < windows.length; wi += 1) {
       const { start: clipStart, end: clipEnd } = windows[wi];
-      const clipWords = words.filter((w) => w.start >= clipStart - 0.08 && w.start < clipEnd - 0.05);
+      const logPrefix = windows.length > 1 ? `Reel ${wi + 1}/${windows.length}: ` : '';
+      let clipWords = [];
+      let assWords = [];
+      let assStart = clipStart;
+      let assEnd = clipEnd;
+      if (captionWords.length >= 8) {
+        clipWords = captionWords.filter((w) => w.start >= clipStart - 0.08 && w.start < clipEnd - 0.05);
+        assWords = captionWords;
+      } else {
+        const sttStartedAt = Date.now();
+        addLog(jobId, 'info', `${logPrefix}Speech recognition for this clip started.`);
+        const transcribed = await transcribeVideo(downloaded.file, (event) => {
+          if (event.type === 'start') addLog(jobId, 'info', `${logPrefix}Speech recognition started (${event.model}).`);
+          if (event.type === 'error') addLog(jobId, 'warn', `${logPrefix}Speech recognition did not finish: ${event.message}`);
+        }, { start: clipStart, duration: clipEnd - clipStart });
+        if (transcribed.length >= 4) {
+          clipWords = transcribed;
+          assWords = transcribed;
+          assStart = 0;
+          assEnd = clipEnd - clipStart;
+          addLog(jobId, 'info', `${logPrefix}Recognized ${transcribed.length} words in ${Math.round((Date.now() - sttStartedAt) / 1000)}s.`);
+        } else {
+          addLog(jobId, 'info', `${logPrefix}No speech words found. Subtitles are skipped for this clip.`);
+        }
+      }
+
       const hookText = clipWords.length >= 2
         ? makeHookText(clipWords, chosen.title)
         : (String(chosen.title || '').trim().slice(0, 42).toUpperCase() || 'STOP SCROLLING');
@@ -292,16 +340,14 @@ export async function runJob(jobId) {
       });
 
       const ass = buildAss({
-        words,
+        words: assWords,
         hookText,
-        clipStart,
-        clipEnd,
+        clipStart: assStart,
+        clipEnd: assEnd,
         config,
         source: { channel: chosen.channel, url: chosen.url },
       });
 
-      const renderJobId = wi === 0 ? jobId : null;
-      const logPrefix = windows.length > 1 ? `Reel ${wi + 1}/${windows.length}: ` : '';
       addLog(jobId, 'info', `${logPrefix}Rendering ${Math.round(clipEnd - clipStart)}s clip from ${Math.floor(clipStart / 60)}:${String(Math.floor(clipStart % 60)).padStart(2, '0')}.`);
       updateJob(jobId, { step: 'edit', progress: wi === 0 ? 52 : Math.min(90, 52 + wi * 12) });
 
@@ -330,15 +376,13 @@ export async function runJob(jobId) {
           output_file: rendered.outputFile,
           thumb_file: rendered.thumbFile,
           video_url: publicVideoUrl,
-          status: 'ready',
-          step: 'ready',
-          progress: 90,
+          progress: Math.min(88, 52 + wi * 12),
         });
         firstRendered = rendered;
         addLog(jobId, 'success', `Reel rendered (${humanSize(size)}).`);
       } else {
         try {
-          const extraJob = createJob({ type: initial.type === 'upload' ? 'upload' : 'manual', sourceUrl: chosen.url, publish: false });
+          const extraJob = createJob({ type: initial.type === 'upload' ? 'upload' : 'manual', sourceUrl: chosen.url, publish: false, slotKey: `reserve-${jobId}-${wi + 1}-${Date.now().toString(36)}` });
           updateJob(extraJob.id, {
             source_id: chosen.id,
             source_title: chosen.title,
@@ -365,6 +409,10 @@ export async function runJob(jobId) {
       }
     }
 
+    if (firstRendered) {
+      // The main job stays "running" until every Reel from this source is done.
+      updateJob(jobId, { status: 'ready', step: 'ready', progress: 90 });
+    }
     if (createdExtraJobs.length) {
       addLog(jobId, 'info', `Created ${createdExtraJobs.length} extra Reel${createdExtraJobs.length === 1 ? '' : 's'} from the same video (job IDs ${createdExtraJobs.join(', ')}).`);
     }

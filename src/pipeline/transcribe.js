@@ -114,7 +114,9 @@ export function whisperAvailable() {
   return Boolean(resolveWhisperCli() && resolveWhisperModel());
 }
 
-export async function transcribeVideo(sourcePath, onEvent = () => {}) {
+// Transcribe the whole source, or one clip when start/duration are given.
+// Word times are relative to the start of the transcribed part.
+export async function transcribeVideo(sourcePath, onEvent = () => {}, { start = 0, duration = 0 } = {}) {
   const cli = resolveWhisperCli();
   const model = resolveWhisperModel();
   if (!cli || !model) return [];
@@ -124,8 +126,12 @@ export async function transcribeVideo(sourcePath, onEvent = () => {}) {
   const outputBase = path.join(tempDir, 'transcript');
 
   try {
+    const clipArgs = duration > 0
+      ? ['-ss', Number(start).toFixed(3), '-t', Number(duration).toFixed(3)]
+      : [];
     const ffmpegResult = await runCommand('ffmpeg', [
       '-y', '-hide_banner', '-loglevel', 'error',
+      ...clipArgs,
       '-i', sourcePath,
       '-vn', '-ac', '1', '-ar', '16000',
       '-c:a', 'pcm_s16le',

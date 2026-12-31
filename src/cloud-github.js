@@ -244,10 +244,15 @@ export async function syncNow() {
       }
     }
 
-    // Keep only the newest Reels in the backup so the repository does not grow without end.
-    const { keepMedia } = githubSettings();
-    const ordered = [...remoteMedia].sort((a, b) => mediaOrder(b) - mediaOrder(a));
-    for (const name of ordered.slice(keepMedia)) {
+    // Keep only the files that current jobs still use (the reserve). Published
+    // Reels are removed from the backup, so the repository stays small.
+    const keep = new Set();
+    for (const row of db.prepare('SELECT output_file, thumb_file FROM jobs WHERE output_file IS NOT NULL OR thumb_file IS NOT NULL').all()) {
+      if (row.output_file) keep.add(String(row.output_file));
+      if (row.thumb_file) keep.add(String(row.thumb_file));
+    }
+    for (const name of remoteMedia) {
+      if (keep.has(name)) continue;
       if (changes.has(`media/${name}`)) continue;
       changes.set(`media/${name}`, null);
       pruned.add(name);

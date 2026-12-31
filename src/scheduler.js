@@ -4,10 +4,15 @@ import { getConfig, takeNextSourceLink } from './settings.js';
 import { localDateKey, localTimeKey } from './time.js';
 import { kickWorker } from './worker.js';
 
+// Instagram allows about 50 API-published posts in 24 hours. Stay below that.
+const PUBLISH_DAILY_CAP = 50;
+
 let tasks = [];
 let watchdog = null;
 let productionTimer = null;
 let productionKickoff = null;
+let publishTimer = null;
+let publishKickoff = null;
 let tickInProgress = false;
 
 function countActiveJobsToday(dateKey, timezone) {
@@ -29,6 +34,18 @@ function countPublishedToday(dateKey, timezone) {
   }).length;
 }
 
+// Only Reels made by automation belong to the reserve. Manual previews stay private.
+const RESERVE_FILTER = "status = 'ready' AND output_file IS NOT NULL AND (slot_key LIKE '%|auto-%' OR slot_key LIKE 'reserve-%')";
+
+// The reserve is the number of finished Reels that wait for publishing.
+export function countReadyReserve() {
+  return Number(db.prepare(`SELECT COUNT(*) AS count FROM jobs WHERE ${RESERVE_FILTER}`).get().count) || 0;
+}
+
+function countActiveProduction() {
+  return Number(db.prepare("SELECT COUNT(*) AS count FROM jobs WHERE type = 'scheduled' AND status IN ('queued', 'running') AND publish_requested = 0").get().count) || 0;
+}
+
 export function createSlotJob(time) {
   const config = getConfig();
   if (!config.scheduleEnabled) return;
@@ -38,7 +55,7 @@ export function createSlotJob(time) {
   const slotKey = `${dateKey}|${time}`;
   const existing = db.prepare('SELECT id FROM jobs WHERE slot_key = ?').get(slotKey);
   if (existing) return;
-  const dailyLimit = Math.min(8, Math.max(1, Math.round(Number(config.dailyPostCount) || 2)));
+  const dailyLimit = Math.min(PUBLISH_DAILY_CAP, Math.max(1, Math.round(Number(config.dailyPostCount) || 2)));
   if (countActiveJobsToday(dateKey, timezone) >= dailyLimit) {
     addLog(null, 'info', `Slot ${time} (${timezone}) skipped: the daily limit of ${dailyLimit} video${dailyLimit === 1 ? '' : 's'} is already reached.`);
     return;
@@ -59,19 +76,20 @@ export function createSlotJob(time) {
   }
 }
 
-// Continuous production: render one Reel every N minutes, up to the daily limit.
-// These jobs render to "ready" only; publishing happens at the post times below.
+// Reserve mode: keep the reserve full. Make a new Reel only when the reserve
+// is below the target and no other production job is already waiting or running.
 export function createProductionJob() {
   const config = getConfig();
   if (!config.scheduleEnabled || !config.continuousProduction) return;
+  const target = Math.max(1, Math.min(100, Math.round(Number(config.reserveTarget) || 30)));
+  const ready = countReadyReserve();
+  if (ready >= target) return;
+  if (countActiveProduction() > 0) return;
   const now = new Date();
   const timezone = config.timezone || 'UTC';
-  const dateKey = localDateKey(now, timezone);
-  const dailyLimit = Math.min(8, Math.max(1, Math.round(Number(config.dailyPostCount) || 2)));
-  if (countActiveJobsToday(dateKey, timezone) >= dailyLimit) {
-    return;
-  }
-  const slotKey = `${dateKey}|auto-${now.getTime()}`;
+  const need = target - ready;
+  // One job gives up to 3 Reels. Do not make far more than the reserve needs.
+  const slotKey = `${localDateKey(now, timezone)}|auto-${now.getTime()}`;
   const sourceUrl = takeNextSourceLink();
   try {
     const job = createJob({
@@ -80,33 +98,36 @@ export function createProductionJob() {
       publish: false,
       sourceUrl,
     });
-    addLog(job.id, 'info', `Continuous production queued (${localTimeKey(now, timezone)}).`);
-    addLog(job.id, 'info', sourceUrl ? 'Using the next link from your video links list.' : 'Your video links list is empty. Searching for a video automatically.');
+    addLog(job.id, 'info', `Reserve refill queued (${localTimeKey(now, timezone)}): ${ready}/${target} ready, ${need} needed.`);
+    addLog(job.id, 'info', sourceUrl ? 'Using the next link from your video links list.' : 'Your video links list is empty. Searching a source automatically.');
     kickWorker();
   } catch (error) {
     if (!/UNIQUE/i.test(String(error.message))) console.error('[scheduler]', error);
   }
 }
 
-// At a post time, publish one ready Reel (if the daily publish cap allows).
-export function publishNextReadyJob() {
+// Publish one ready Reel from the reserve.
+export function publishNextReadyJob({ fromInterval = false } = {}) {
   const config = getConfig();
   if (!config.scheduleEnabled || !config.autoPublish) return;
   const now = new Date();
   const timezone = config.timezone || 'UTC';
   const dateKey = localDateKey(now, timezone);
-  const dailyLimit = Math.min(8, Math.max(1, Math.round(Number(config.dailyPostCount) || 2)));
-  if (countPublishedToday(dateKey, timezone) >= dailyLimit) {
-    addLog(null, 'info', `Post time ${localTimeKey(now, timezone)}: daily publish limit of ${dailyLimit} reached.`);
+  const limit = config.continuousProduction
+    ? PUBLISH_DAILY_CAP
+    : Math.min(PUBLISH_DAILY_CAP, Math.max(1, Math.round(Number(config.dailyPostCount) || 2)));
+  const publishedToday = countPublishedToday(dateKey, timezone);
+  if (publishedToday >= limit) {
+    addLog(null, 'info', `Publish skipped: the daily limit of ${limit} Reels is reached.`);
     return;
   }
-  const row = db.prepare("SELECT id FROM jobs WHERE status = 'ready' AND output_file IS NOT NULL ORDER BY id ASC LIMIT 1").get();
+  const row = db.prepare(`SELECT id FROM jobs WHERE ${RESERVE_FILTER} ORDER BY id ASC LIMIT 1`).get();
   if (!row) {
-    addLog(null, 'info', `Post time ${localTimeKey(now, timezone)}: no ready Reel to publish.`);
+    addLog(null, 'info', `No ready Reel in the reserve to publish.`);
     return;
   }
   updateJob(row.id, { status: 'queued', step: 'publish_queued', progress: 90, error: null, publish_requested: 1 });
-  addLog(row.id, 'info', 'Publish queued from the post schedule.');
+  addLog(row.id, 'info', fromInterval ? 'Publish queued from the reserve timer.' : 'Publish queued from the post schedule.');
   kickWorker();
 }
 
@@ -143,6 +164,10 @@ function stopAll() {
   productionTimer = null;
   if (productionKickoff) clearTimeout(productionKickoff);
   productionKickoff = null;
+  if (publishTimer) clearInterval(publishTimer);
+  publishTimer = null;
+  if (publishKickoff) clearTimeout(publishKickoff);
+  publishKickoff = null;
 }
 
 export function reschedule() {
@@ -152,22 +177,17 @@ export function reschedule() {
 
   if (config.continuousProduction) {
     const minutes = Math.min(120, Math.max(5, Number(config.productionIntervalMinutes) || 15));
-    productionKickoff = setTimeout(createProductionJob, 30000);
-    productionTimer = setInterval(createProductionJob, minutes * 60 * 1000);
+    const everyMs = minutes * 60 * 1000;
+    // Refill the reserve when it is below the target.
+    productionTimer = setInterval(createProductionJob, everyMs);
     productionTimer.unref?.();
-
-    // Publishing happens at the configured post times, one ready Reel at a time.
-    const timezone = config.timezone || 'UTC';
-    for (const time of config.scheduleTimes || []) {
-      const [hour, minute] = time.split(':').map(Number);
-      if (!Number.isFinite(hour) || !Number.isFinite(minute)) continue;
-      try {
-        const task = cron.schedule(`${minute} ${hour} * * *`, () => publishNextReadyJob(), { timezone });
-        tasks.push(task);
-      } catch (error) {
-        console.error(`[scheduler] could not schedule publish ${time}:`, error.message);
-      }
-    }
+    productionKickoff = setTimeout(createProductionJob, 15000);
+    productionKickoff.unref?.();
+    // Publish one Reel from the reserve every N minutes, all day.
+    publishTimer = setInterval(() => publishNextReadyJob({ fromInterval: true }), everyMs);
+    publishTimer.unref?.();
+    publishKickoff = setTimeout(() => publishNextReadyJob({ fromInterval: true }), Math.min(everyMs, 30000));
+    publishKickoff.unref?.();
     return;
   }
 
@@ -196,6 +216,6 @@ export function stopScheduler() {
 }
 
 export function scheduledTaskCount() {
-  if (productionTimer) return tasks.length + 1;
+  if (productionTimer) return 2;
   return tasks.length;
 }
