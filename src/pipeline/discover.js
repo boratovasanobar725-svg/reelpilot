@@ -96,8 +96,8 @@ export async function discoverCandidates(job, config, secrets) {
     throw new Error(errors.length ? `YouTube search failed. ${errors[0]}` : 'No suitable motivational videos were found. Try broader search phrases in Settings.');
   }
 
-  const cutoff = new Date(Date.now() - 14 * 86400000).toISOString();
-  const recentRows = db.prepare('SELECT source_id FROM jobs WHERE source_id IS NOT NULL AND status != ? AND created_at >= ?').all('failed', cutoff);
+  // A source video is used only once. Any earlier job with the same source ID blocks it.
+  const recentRows = db.prepare("SELECT source_id FROM jobs WHERE source_id IS NOT NULL AND status != 'failed'").all();
   const recent = new Set(recentRows.map((r) => r.source_id));
 
   const rank = (item) => {
@@ -115,7 +115,8 @@ export async function discoverCandidates(job, config, secrets) {
 
   const all = [...found.values()].sort((a, b) => rank(b) - rank(a));
   const fresh = all.filter((item) => !recent.has(item.id));
-  return { candidates: fresh.length ? fresh : all, searchErrors: errors };
+  if (all.length && !fresh.length) errors.push('All found videos were already used before. Add more search phrases or channels.');
+  return { candidates: fresh, searchErrors: errors };
 }
 
 // Public Telegram channels. Their web preview shows direct video links, so no
@@ -149,8 +150,7 @@ export async function discoverTelegramCandidates(config) {
   }
   if (!channels.length) return [];
 
-  const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();
-  const usedRows = db.prepare("SELECT source_id FROM jobs WHERE source_id LIKE 'tg-%' AND created_at >= ?").all(cutoff);
+  const usedRows = db.prepare("SELECT source_id FROM jobs WHERE source_id LIKE 'tg-%'").all();
   const used = new Set(usedRows.map((row) => row.source_id));
   const candidates = [];
 
@@ -257,8 +257,7 @@ export async function discoverFallbackCandidates(job, config) {
     'mediatype:movies AND (title:(inspirational OR inspire OR confidence OR purpose) OR subject:(inspiration OR motivational))',
   ];
 
-  const cutoff = new Date(Date.now() - 30 * 86400000).toISOString();
-  const usedRows = db.prepare("SELECT source_id FROM jobs WHERE source_id LIKE 'ia-%' AND created_at >= ?").all(cutoff);
+  const usedRows = db.prepare("SELECT source_id FROM jobs WHERE source_id LIKE 'ia-%'").all();
   const used = new Set(usedRows.map((row) => row.source_id));
   const candidates = [];
   const seen = new Set();

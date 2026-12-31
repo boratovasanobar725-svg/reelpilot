@@ -133,6 +133,7 @@ function serializeJob(job) {
   return {
     ...rest,
     publishRequested: publishRequested === 1,
+    publishUncertain: job.publish_uncertain === 1,
     warnings: jobWarnings(job),
     mediaUrl: job.output_file ? `/media/${job.output_file}` : null,
     thumbUrl: job.thumb_file ? `/media/${job.thumb_file}` : null,
@@ -312,6 +313,9 @@ app.post('/api/jobs/:id/publish', requireAuth, (req, res) => {
   if (job.status === 'published') return res.status(409).json({ error: 'This Reel is already published.' });
   if (!job.output_file) return res.status(409).json({ error: 'This job does not have a rendered video yet.' });
   if (['queued', 'running'].includes(job.status)) return res.status(409).json({ error: 'This job is already in the queue.' });
+  if (job.publish_uncertain === 1 && req.body?.confirm !== true) {
+    return res.status(409).json({ error: 'An earlier publish of this Reel failed or was interrupted. It may already be on Instagram. Check Instagram first, then confirm to publish again.' });
+  }
   const { checks } = configReadiness();
   if (!checks.rights) return res.status(409).json({ error: 'Confirm that you own or have permission to reuse the source videos in Settings first.' });
   if (!checks.instagram) return res.status(409).json({ error: 'Connect Instagram in Settings before publishing.' });
@@ -329,6 +333,9 @@ app.post('/api/jobs/:id/retry', requireAuth, (req, res) => {
   if (!job) return res.status(404).json({ error: 'Job not found.' });
   if (job.status !== 'failed') return res.status(409).json({ error: 'Only failed jobs can be retried.' });
   if (job.output_file) {
+    if (job.publish_uncertain === 1 && req.body?.confirm !== true) {
+      return res.status(409).json({ error: 'An earlier publish of this Reel failed or was interrupted. It may already be on Instagram. Check Instagram first, then confirm to publish again.' });
+    }
     const { checks } = configReadiness();
     if (!checks.rights) return res.status(409).json({ error: 'Confirm that you own or have permission to reuse the source videos in Settings first.' });
     if (!checks.instagram) return res.status(409).json({ error: 'Connect Instagram in Settings before publishing.' });

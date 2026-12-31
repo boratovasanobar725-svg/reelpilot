@@ -48,6 +48,9 @@ db.exec(`
     ig_container_id TEXT,
     ig_media_id TEXT,
     permalink TEXT,
+    publish_slot TEXT,
+    publish_started_at TEXT,
+    publish_uncertain INTEGER NOT NULL DEFAULT 0,
     error TEXT,
     warnings TEXT NOT NULL DEFAULT '[]',
     restarts INTEGER NOT NULL DEFAULT 0,
@@ -76,6 +79,15 @@ if (!jobColumns.includes('publish_requested')) {
 if (!jobColumns.includes('restarts')) {
   db.exec('ALTER TABLE jobs ADD COLUMN restarts INTEGER NOT NULL DEFAULT 0');
 }
+if (!jobColumns.includes('publish_slot')) {
+  db.exec('ALTER TABLE jobs ADD COLUMN publish_slot TEXT');
+}
+if (!jobColumns.includes('publish_started_at')) {
+  db.exec('ALTER TABLE jobs ADD COLUMN publish_started_at TEXT');
+}
+if (!jobColumns.includes('publish_uncertain')) {
+  db.exec('ALTER TABLE jobs ADD COLUMN publish_uncertain INTEGER NOT NULL DEFAULT 0');
+}
 
 const nowIso = () => new Date().toISOString();
 
@@ -95,7 +107,8 @@ export function updateJob(id, fields) {
   const allowed = new Set([
     'status', 'step', 'progress', 'publish_requested', 'slot_key', 'source_url', 'source_id', 'source_title', 'source_channel',
     'clip_start', 'clip_end', 'highlight_reason', 'transcript_excerpt', 'hook_text', 'caption', 'output_file',
-    'thumb_file', 'video_url', 'ig_container_id', 'ig_media_id', 'permalink', 'error', 'warnings', 'published_at', 'restarts',
+    'thumb_file', 'video_url', 'ig_container_id', 'ig_media_id', 'permalink', 'publish_slot', 'publish_started_at',
+    'publish_uncertain', 'error', 'warnings', 'published_at', 'restarts',
   ]);
   const sets = [];
   const values = [];

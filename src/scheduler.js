@@ -11,8 +11,6 @@ let tasks = [];
 let watchdog = null;
 let productionTimer = null;
 let productionKickoff = null;
-let publishTimer = null;
-let publishKickoff = null;
 let tickInProgress = false;
 
 function countActiveJobsToday(dateKey, timezone) {
@@ -32,6 +30,11 @@ function countPublishedToday(dateKey, timezone) {
     const published = new Date(row.published_at);
     return !Number.isNaN(published.getTime()) && localDateKey(published, timezone) === dateKey;
   }).length;
+}
+
+// Videos per day: the user setting, never above the Instagram cap.
+function dailyPublishLimit(config) {
+  return Math.min(PUBLISH_DAILY_CAP, Math.max(1, Math.round(Number(config.dailyPostCount) || 2)));
 }
 
 // Only Reels made by automation belong to the reserve. Manual previews stay private.
@@ -55,7 +58,9 @@ export function createSlotJob(time) {
   const slotKey = `${dateKey}|${time}`;
   const existing = db.prepare('SELECT id FROM jobs WHERE slot_key = ?').get(slotKey);
   if (existing) return;
-  const dailyLimit = Math.min(PUBLISH_DAILY_CAP, Math.max(1, Math.round(Number(config.dailyPostCount) || 2)));
+  const dateOfSlot = `${dateKey}|pub-${time}`;
+  if (db.prepare('SELECT id FROM jobs WHERE publish_slot = ?').get(dateOfSlot)) return;
+  const dailyLimit = dailyPublishLimit(config);
   if (countActiveJobsToday(dateKey, timezone) >= dailyLimit) {
     addLog(null, 'info', `Slot ${time} (${timezone}) skipped: the daily limit of ${dailyLimit} video${dailyLimit === 1 ? '' : 's'} is already reached.`);
     return;
@@ -106,8 +111,9 @@ export function createProductionJob() {
   }
 }
 
-// Publish one ready Reel from the reserve.
-export function publishNextReadyJob({ fromInterval = false } = {}) {
+// Publish one ready Reel from the reserve at a set post time.
+// Each post time runs at most once per day, and the daily limit is respected.
+export function publishFromReserveAtTime(time) {
   const config = getConfig();
   if (!config.scheduleEnabled || !config.autoPublish) return;
   if (!configReadiness(config).checks.canPublish) {
@@ -118,22 +124,36 @@ export function publishNextReadyJob({ fromInterval = false } = {}) {
   const now = new Date();
   const timezone = config.timezone || 'UTC';
   const dateKey = localDateKey(now, timezone);
-  const limit = config.continuousProduction
-    ? PUBLISH_DAILY_CAP
-    : Math.min(PUBLISH_DAILY_CAP, Math.max(1, Math.round(Number(config.dailyPostCount) || 2)));
+  const publishSlot = `${dateKey}|pub-${time}`;
+  if (db.prepare('SELECT id FROM jobs WHERE publish_slot = ?').get(publishSlot)) return;
+  const limit = dailyPublishLimit(config);
   const publishedToday = countPublishedToday(dateKey, timezone);
   if (publishedToday >= limit) {
-    addLog(null, 'info', `Publish skipped: the daily limit of ${limit} Reels is reached.`);
+    addLog(null, 'info', `Publish at ${time} (${timezone}) skipped: the daily limit of ${limit} Reel${limit === 1 ? '' : 's'} is reached.`);
     return;
   }
   const row = db.prepare(`SELECT id FROM jobs WHERE ${RESERVE_FILTER} ORDER BY id ASC LIMIT 1`).get();
   if (!row) {
-    addLog(null, 'info', `No ready Reel in the reserve to publish.`);
+    addLog(null, 'info', `No ready Reel in the reserve to publish at ${time}.`);
     return;
   }
-  updateJob(row.id, { status: 'queued', step: 'publish_queued', progress: 90, error: null, publish_requested: 1 });
-  addLog(row.id, 'info', fromInterval ? 'Publish queued from the reserve timer.' : 'Publish queued from the post schedule.');
+  updateJob(row.id, {
+    status: 'queued',
+    step: 'publish_queued',
+    progress: 90,
+    error: null,
+    publish_requested: 1,
+    publish_slot: publishSlot,
+  });
+  addLog(row.id, 'info', `Publish queued from the post schedule (${time}, ${timezone}).`);
   kickWorker();
+}
+
+function runPostTime(time) {
+  const config = getConfig();
+  if (!config.scheduleEnabled) return;
+  if (config.continuousProduction) publishFromReserveAtTime(time);
+  else createSlotJob(time);
 }
 
 function tick() {
@@ -141,10 +161,10 @@ function tick() {
   tickInProgress = true;
   try {
     const config = getConfig();
-    if (!config.scheduleEnabled || config.continuousProduction) return;
+    if (!config.scheduleEnabled) return;
     const currentTime = localTimeKey(new Date(), config.timezone || 'UTC');
     if (Array.isArray(config.scheduleTimes) && config.scheduleTimes.includes(currentTime)) {
-      createSlotJob(currentTime);
+      runPostTime(currentTime);
     }
   } catch (error) {
     console.error('[scheduler] tick failed', error);
@@ -169,10 +189,6 @@ function stopAll() {
   productionTimer = null;
   if (productionKickoff) clearTimeout(productionKickoff);
   productionKickoff = null;
-  if (publishTimer) clearInterval(publishTimer);
-  publishTimer = null;
-  if (publishKickoff) clearTimeout(publishKickoff);
-  publishKickoff = null;
 }
 
 export function reschedule() {
@@ -183,17 +199,11 @@ export function reschedule() {
   if (config.continuousProduction) {
     const minutes = Math.min(120, Math.max(5, Number(config.productionIntervalMinutes) || 15));
     const everyMs = minutes * 60 * 1000;
-    // Refill the reserve when it is below the target.
+    // Refill the reserve when it is below the target. Posting uses the post times only.
     productionTimer = setInterval(createProductionJob, everyMs);
     productionTimer.unref?.();
     productionKickoff = setTimeout(createProductionJob, 15000);
     productionKickoff.unref?.();
-    // Publish one Reel from the reserve every N minutes, all day.
-    publishTimer = setInterval(() => publishNextReadyJob({ fromInterval: true }), everyMs);
-    publishTimer.unref?.();
-    publishKickoff = setTimeout(() => publishNextReadyJob({ fromInterval: true }), Math.min(everyMs, 30000));
-    publishKickoff.unref?.();
-    return;
   }
 
   const timezone = config.timezone || 'UTC';
@@ -201,7 +211,7 @@ export function reschedule() {
     const [hour, minute] = time.split(':').map(Number);
     if (!Number.isFinite(hour) || !Number.isFinite(minute)) continue;
     try {
-      const task = cron.schedule(`${minute} ${hour} * * *`, () => createSlotJob(time), { timezone });
+      const task = cron.schedule(`${minute} ${hour} * * *`, () => runPostTime(time), { timezone });
       tasks.push(task);
     } catch (error) {
       console.error(`[scheduler] could not schedule ${time}:`, error.message);
@@ -221,6 +231,5 @@ export function stopScheduler() {
 }
 
 export function scheduledTaskCount() {
-  if (productionTimer) return 2;
-  return tasks.length;
+  return tasks.length + (productionTimer ? 1 : 0);
 }

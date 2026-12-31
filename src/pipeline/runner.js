@@ -41,7 +41,15 @@ export async function publishExistingJob(jobId) {
   if (!checks.publicUrl) throw new Error('Set a public HTTPS app URL in Settings before publishing.');
 
   const videoUrl = `${publicBaseUrl}/media/${job.output_file}`;
-  updateJob(jobId, { status: 'running', step: 'publishing', progress: 93, error: null, video_url: videoUrl });
+  updateJob(jobId, {
+    status: 'running',
+    step: 'publishing',
+    progress: 93,
+    error: null,
+    video_url: videoUrl,
+    publish_started_at: new Date().toISOString(),
+    publish_uncertain: 0,
+  });
   const usingUploadPost = config.publishProvider === 'uploadpost';
   addLog(jobId, 'info', usingUploadPost
     ? 'Sending the Reel to Upload-Post for Instagram publishing.'
@@ -70,6 +78,7 @@ export async function publishExistingJob(jobId) {
       permalink: result.permalink || null,
       video_url: videoUrl,
       error: null,
+      publish_uncertain: 0,
       published_at: new Date().toISOString(),
     });
     addLog(jobId, 'success', result.permalink ? `Published to Instagram: ${result.permalink}` : `Published to Instagram (media ID ${result.mediaId}).`);
@@ -88,6 +97,8 @@ export async function publishExistingJob(jobId) {
     updateJob(jobId, {
       status: 'failed',
       step: lastStep === 'processing' ? 'publish_processing_failed' : 'publish_failed',
+      // The upload may have reached Instagram before the error. Ask before a retry.
+      publish_uncertain: 1,
       error: `Publish failed: ${message}`,
     });
     addLog(jobId, 'error', `Publish failed: ${message}`);

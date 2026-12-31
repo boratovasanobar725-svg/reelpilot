@@ -50,14 +50,19 @@ export function workerState() {
 
 // Called at startup on a host without a disk. The state comes from the last cloud backup.
 export function recoverInterruptedJobs() {
-  const rows = db.prepare("SELECT id, output_file, step, source_url, restarts FROM jobs WHERE status = 'running'").all();
+  const rows = db.prepare("SELECT id, output_file, step, source_url, restarts, publish_started_at FROM jobs WHERE status = 'running'").all();
   for (const row of rows) {
     if (row.output_file) {
       // The Reel is finished and safe. Only the publish step was cut off.
+      // If the upload had already started, the Reel may be live on Instagram.
+      const mayBeLive = Boolean(row.publish_started_at);
       updateJob(row.id, {
         status: 'failed',
         step: 'publish_failed',
-        error: 'The server restarted while publishing. The video is safe. Press Retry to publish it again.',
+        publish_uncertain: mayBeLive ? 1 : 0,
+        error: mayBeLive
+          ? 'The server restarted while publishing. The Reel may already be on Instagram. Check Instagram first, then press Retry publish only if the Reel is missing.'
+          : 'The server restarted while publishing. The video is safe. Press Retry to publish it again.',
       });
       addLog(row.id, 'warn', 'Run interrupted by a server restart.');
       continue;

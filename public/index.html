@@ -478,7 +478,7 @@
               <div class="field">
                 <label for="f-dailyPostCount">Videos per day</label>
                 <input id="f-dailyPostCount" type="number" min="1" max="50" step="1">
-                <small>Used when continuous production is off. Continuous mode posts one Reel every interval below, up to Instagram's limit of 50 per day.</small>
+                <small>The engine posts at most this many Reels per day, only at your post times. Never more than 50 per day.</small>
               </div>
               <div class="field">
                 <label for="f-reserveTarget">Reserve size (finished Reels)</label>
@@ -488,17 +488,17 @@
               <div class="field">
                 <label class="master-switch" style="margin-top:4px">
                   <div>
-                    <b>Continuous production (v2)</b>
-                    <span id="continuousNote">Off — uses post times below</span>
+                    <b>Continuous production</b>
+                    <span id="continuousNote">Off — Reels are made at post times only</span>
                   </div>
                   <input type="checkbox" id="f-continuousProduction" class="switch">
                 </label>
-                <small>When on, the engine posts one Reel from the reserve every interval below, all day, and refills the reserve to its target. Post times are not used.</small>
+                <small>When on, the engine keeps making Reels so the reserve stays full. Posting still uses your post times and videos-per-day limit.</small>
               </div>
               <div class="field" id="intervalField">
-                <label for="f-productionIntervalMinutes">Minutes between Reels</label>
+                <label for="f-productionIntervalMinutes">Minutes between reserve checks</label>
                 <input id="f-productionIntervalMinutes" type="number" min="5" max="120" step="5">
-                <small>In continuous mode, one Reel is posted from the reserve every N minutes, and one new Reel is made to replace it. 15 is a good value.</small>
+                <small>In continuous mode, the engine checks the reserve every N minutes and makes new Reels until the reserve is full again. 15 is a good value.</small>
               </div>
               <div class="field">
                 <label>Post times</label>
@@ -507,7 +507,7 @@
                   <input type="time" id="timeInput" value="09:00">
                   <button type="button" class="btn btn-ghost btn-small" id="addTimeBtn">+ Add time</button>
                 </div>
-                <small>ReelPilot starts one Reel at each time, up to your videos-per-day number. Add enough times for that number.</small>
+                <small>ReelPilot posts one Reel at each time, up to your videos-per-day number. Add enough times for that number.</small>
               </div>
               <div class="field">
                 <label for="f-timezone">Time zone</label>

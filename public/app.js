@@ -589,10 +589,17 @@
       ${note ? `<p class="preview-note">${note}</p>` : ''}`;
   }
 
+  function confirmMaybePublished(id) {
+    const job = state.data && state.data.jobs.find((j) => j.id === id);
+    if (!job || !job.publishUncertain) return true;
+    return window.confirm('An earlier publish of this Reel failed or was interrupted. It may already be on Instagram. Check Instagram first. Publish again anyway?');
+  }
+
   async function publishJob(id, button) {
+    if (!confirmMaybePublished(id)) return;
     if (button) button.disabled = true;
     try {
-      await api(`/api/jobs/${id}/publish`, { method: 'POST' });
+      await api(`/api/jobs/${id}/publish`, { method: 'POST', body: { confirm: true } });
       toast('Publishing queued.', 'info');
       await refreshState(false);
     } catch (error) {
@@ -602,9 +609,10 @@
   }
 
   async function retryJob(id, button) {
+    if (!confirmMaybePublished(id)) return;
     if (button) button.disabled = true;
     try {
-      await api(`/api/jobs/${id}/retry`, { method: 'POST' });
+      await api(`/api/jobs/${id}/retry`, { method: 'POST', body: { confirm: true } });
       toast('Retry queued.', 'info');
       await refreshState(false);
     } catch (error) {
@@ -652,9 +660,9 @@
     const continuous = $('#f-continuousProduction').checked;
     const interval = Math.round(Number($('#f-productionIntervalMinutes').value)) || 15;
     const reserve = Math.round(Number($('#f-reserveTarget').value)) || 30;
-    $('#continuousNote').textContent = continuous ? `On — posts one Reel every ${interval} minutes, reserve ${reserve}` : 'Off — uses post times below';
+    $('#continuousNote').textContent = continuous ? `On — keeps ${reserve} Reels in reserve, posts at post times` : 'Off — Reels are made at post times only';
     $('#masterSwitchNote').textContent = enabled
-      ? (continuous ? `On — one Reel every ${interval} min, reserve of ${reserve} ready, ${tz}` : `On — up to ${count} video${count === 1 ? '' : 's'} per day, ${tz}`)
+      ? `On — up to ${count} video${count === 1 ? '' : 's'} per day at post times, ${tz}`
       : 'Off — nothing runs on its own';
   }
 
