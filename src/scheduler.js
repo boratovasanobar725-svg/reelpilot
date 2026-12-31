@@ -1,6 +1,6 @@
 import cron from 'node-cron';
 import { addLog, createJob, db, getJob, updateJob } from './db.js';
-import { getConfig, takeNextSourceLink } from './settings.js';
+import { configReadiness, getConfig, takeNextSourceLink } from './settings.js';
 import { localDateKey, localTimeKey } from './time.js';
 import { kickWorker } from './worker.js';
 
@@ -110,6 +110,11 @@ export function createProductionJob() {
 export function publishNextReadyJob({ fromInterval = false } = {}) {
   const config = getConfig();
   if (!config.scheduleEnabled || !config.autoPublish) return;
+  if (!configReadiness(config).checks.canPublish) {
+    // Keep the reserve safe. Do not take Reels out of it before publishing works.
+    addLog(null, 'info', 'Publish skipped: connect Instagram and finish publishing setup first.');
+    return;
+  }
   const now = new Date();
   const timezone = config.timezone || 'UTC';
   const dateKey = localDateKey(now, timezone);
