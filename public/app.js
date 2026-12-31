@@ -1116,62 +1116,19 @@
       });
     }
 
-    const batchRunBtn = $('#batchRunBtn');
-    if (batchRunBtn) {
-      batchRunBtn.addEventListener('click', async () => {
-        const status = $('#batchStatus');
-        const publish = $('#batchPublish')?.checked === true;
-        const linksText = $('#batchLinks')?.value || '';
-        const links = linksText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-        const files = $('#batchFiles')?.files;
-        if (!links.length && (!files || !files.length)) {
-          toast('Add at least one link or video.', 'error');
-          return;
-        }
-        batchRunBtn.disabled = true;
-        status.textContent = 'Queueing...';
+    const clearOldReelsBtn = $('#clearOldReelsBtn');
+    if (clearOldReelsBtn) {
+      clearOldReelsBtn.addEventListener('click', async () => {
+        if (!confirm('Clear all old videos from the list? Files are deleted. Reels already on Instagram stay there.')) return;
+        clearOldReelsBtn.disabled = true;
         try {
-          if (links.length) {
-            await api('/api/batch', { method: 'POST', body: { sources: links, publish } });
-          }
-          if (files && files.length) {
-            for (let i = 0; i < files.length; i += 1) {
-              const file = files[i];
-              status.textContent = `Uploading ${i + 1} of ${files.length}: ${file.name} (large files take a few minutes)...`;
-              const controller = new AbortController();
-              const timer = setTimeout(() => controller.abort(), 900000);
-              let response;
-              try {
-                response = await fetch(`/api/upload-video?publish=${publish ? '1' : '0'}`, {
-                  method: 'POST',
-                  credentials: 'same-origin',
-                  headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-Filename': file.name },
-                  body: file,
-                  signal: controller.signal,
-                });
-              } catch (err) {
-                clearTimeout(timer);
-                if (err && err.name === 'AbortError') throw new Error(`Upload of "${file.name}" timed out. Try a smaller file or a faster connection.`);
-                throw new Error(`Upload of "${file.name}" failed: ${err?.message || 'network error'}.`);
-              }
-              clearTimeout(timer);
-              if (!response.ok) {
-                let data = null;
-                try { data = await response.json(); } catch {}
-                throw new Error(data?.error || `Upload of "${file.name}" failed (${response.status}).`);
-              }
-            }
-          }
-          status.textContent = 'Queued. Reels will appear below.';
-          toast('Batch queued. Reels will render and upload by themselves.', 'success');
-          if ($('#batchLinks')) $('#batchLinks').value = '';
-          if ($('#batchFiles')) $('#batchFiles').value = '';
+          const result = await api('/api/jobs/clear-old', { method: 'POST' });
           await refreshState();
+          toast(result.deleted ? `${result.deleted} old videos cleared.` : 'No old videos to clear.', 'success');
         } catch (error) {
-          status.textContent = '';
-          toast(error.message || 'Batch failed.', 'error');
+          toast(error.message || 'Could not clear old videos.', 'error');
         } finally {
-          batchRunBtn.disabled = false;
+          clearOldReelsBtn.disabled = false;
         }
       });
     }

@@ -448,6 +448,22 @@ app.delete('/api/library/:id', requireAuth, (req, res) => {
   return res.json({ ok: true });
 });
 
+// Clear old Reels: delete every Reel row that is not queued or running.
+app.post('/api/jobs/clear-old', requireAuth, (req, res) => {
+  const old = db.prepare("SELECT * FROM jobs WHERE status NOT IN ('queued', 'running')").all();
+  for (const job of old) {
+    try {
+      if (job.output_file) fs.rmSync(path.join(MEDIA_DIR, job.output_file), { force: true });
+      if (job.thumb_file) fs.rmSync(path.join(MEDIA_DIR, job.thumb_file), { force: true });
+    } catch {
+      // The cloud backup removes unused files at the next sync.
+    }
+  }
+  db.prepare("DELETE FROM jobs WHERE status NOT IN ('queued', 'running')").run();
+  addLog(null, 'info', `Cleared ${old.length} old Reel${old.length === 1 ? '' : 's'}.`);
+  return res.json({ ok: true, deleted: old.length });
+});
+
 app.delete('/api/jobs/:id', requireAuth, (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid job ID.' });

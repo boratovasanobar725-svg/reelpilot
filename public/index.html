@@ -284,6 +284,7 @@
               <h1 class="display page-display">REEL <span>LIBRARY.</span></h1>
               <p class="muted">Every generated Reel, its hook, caption, and publish status.</p>
             </div>
+            <button class="btn btn-ghost" id="clearOldReelsBtn">Clear old videos</button>
           </div>
           <div class="filters" id="reelFilters">
             <button class="filter active" data-filter="all">All</button>
@@ -292,27 +293,6 @@
             <button class="filter" data-filter="failed">Failed</button>
             <button class="filter" data-filter="working">Working</button>
           </div>
-          <section class="card batch-card">
-            <header class="settings-head">
-              <div class="settings-ico lime"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
-              <div><h3>Batch from your own videos or links</h3><p class="muted">Paste many links (one per line) or upload videos. Each becomes a Reel with the best moment cut, subtitles and music. They upload by themselves when ready.</p></div>
-            </header>
-            <div class="field">
-              <label for="batchLinks">Video links</label>
-              <textarea id="batchLinks" rows="4" placeholder="https://www.youtube.com/watch?v=... (one per line)"></textarea>
-            </div>
-            <div class="field">
-              <label for="batchFiles">Or upload videos</label>
-              <input id="batchFiles" type="file" accept="video/*" multiple>
-            </div>
-            <div class="field-row">
-              <label class="checkbox-line"><input id="batchPublish" type="checkbox" checked> Upload finished Reels to Instagram</label>
-            </div>
-            <div class="save-cluster">
-              <button class="btn btn-primary" id="batchRunBtn">Process all</button>
-              <span id="batchStatus" class="save-state"></span>
-            </div>
-          </section>
           <section class="card batch-card">
             <header class="settings-head">
               <div class="settings-ico lime"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
